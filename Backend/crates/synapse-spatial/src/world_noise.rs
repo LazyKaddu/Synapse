@@ -933,14 +933,32 @@ impl VillageGenerator {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorldBiome {
+    WaterPond,
+    MeadowPlains,
+    Forest,
+    DesertArid,
+    RockyPaver,
+}
+
 pub struct WorldNoise {
     pub seed: i32,
     continentalness_scale: f64,
+    temperature_scale: f64,
+    humidity_scale: f64,
+    erosion_scale: f64,
+    forest_density_scale: f64,
     village_cell_size: f64,
     water_threshold: f64,
+    forest_threshold: f64,
     village_rarity: f64,
     village_radius: f64,
     continentalness_seed: i32,
+    temperature_seed: i32,
+    humidity_seed: i32,
+    erosion_seed: i32,
+    forest_density_seed: i32,
     village_voronoi_seed: i32,
     forest_spread: ForestSpreadGenerator,
     village_gen: VillageGenerator,
@@ -957,11 +975,20 @@ impl WorldNoise {
         Self {
             seed,
             continentalness_scale: 0.01,
+            temperature_scale: 0.008,
+            humidity_scale: 0.008,
+            erosion_scale: 0.012,
+            forest_density_scale,
             village_cell_size: 64.0,
             water_threshold: 0.35,
+            forest_threshold,
             village_rarity: 0.5,
             village_radius,
             continentalness_seed: derive_sub_seed(seed, 0x1011),
+            temperature_seed: derive_sub_seed(seed, 0x2022),
+            humidity_seed: derive_sub_seed(seed, 0x3033),
+            erosion_seed: derive_sub_seed(seed, 0x4044),
+            forest_density_seed: derive_sub_seed(seed, 0x5055),
             village_voronoi_seed: derive_sub_seed(seed, 0x7077),
             forest_spread: ForestSpreadGenerator::new(
                 seed,
@@ -985,12 +1012,97 @@ impl WorldNoise {
         .clamp(0.0, 1.0)
     }
 
+    pub fn sample_temperature(&self, x: f64, y: f64) -> f64 {
+        fbm_2d(
+            x * self.temperature_scale,
+            y * self.temperature_scale,
+            self.temperature_seed,
+            3,
+            2.0,
+            0.5,
+        )
+        .clamp(0.0, 1.0)
+    }
+
+    pub fn sample_humidity(&self, x: f64, y: f64) -> f64 {
+        fbm_2d(
+            x * self.humidity_scale,
+            y * self.humidity_scale,
+            self.humidity_seed,
+            3,
+            2.0,
+            0.5,
+        )
+        .clamp(0.0, 1.0)
+    }
+
+    pub fn sample_erosion(&self, x: f64, y: f64) -> f64 {
+        fbm_2d(
+            x * self.erosion_scale,
+            y * self.erosion_scale,
+            self.erosion_seed,
+            3,
+            2.0,
+            0.5,
+        )
+        .clamp(0.0, 1.0)
+    }
+
+    pub fn sample_forest_density(&self, x: f64, y: f64) -> f64 {
+        fbm_2d(
+            x * self.forest_density_scale,
+            y * self.forest_density_scale,
+            self.forest_density_seed,
+            3,
+            2.0,
+            0.5,
+        )
+        .clamp(0.0, 1.0)
+    }
+
     pub fn is_water_at(&self, tx: i32, ty: i32) -> bool {
+        if let Some(village) = self.get_village_at(tx, ty) {
+            if village.is_inside {
+                return false;
+            }
+        }
         self.sample_continentalness(tx as f64, ty as f64) < self.water_threshold
+    }
+
+    pub fn get_biome_at(&self, tx: i32, ty: i32) -> WorldBiome {
+        if self.is_water_at(tx, ty) {
+            return WorldBiome::WaterPond;
+        }
+
+        let fx = tx as f64;
+        let fy = ty as f64;
+        let temp = self.sample_temperature(fx, fy);
+        let humidity = self.sample_humidity(fx, fy);
+        let erosion = self.sample_erosion(fx, fy);
+        let forest = self.sample_forest_density(fx, fy);
+
+        if temp > 0.55 && humidity < 0.45 {
+            return WorldBiome::DesertArid;
+        }
+
+        if erosion > 0.62 {
+            return WorldBiome::RockyPaver;
+        }
+
+        if forest > self.forest_threshold || (humidity > 0.58 && temp < 0.60) {
+            return WorldBiome::Forest;
+        }
+
+        WorldBiome::MeadowPlains
     }
 
     pub fn get_tree_at(&self, tx: i32, ty: i32) -> Option<TreePlacement> {
         if self.is_water_at(tx, ty) {
+            return None;
+        }
+
+        let biome = self.get_biome_at(tx, ty);
+        if biome == WorldBiome::RockyPaver || biome == WorldBiome::DesertArid {
             return None;
         }
 

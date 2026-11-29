@@ -72,38 +72,37 @@ describe('assetRegistry', () => {
   });
 
   describe('2. ASSET_SETS Catalog & Lookup', () => {
-    it('registers the 6 tilesets in exact order with expected metadata', () => {
-      assert.strictEqual(ASSET_SETS.length, 6);
+    it('registers the 4 unified synapse tilesets in exact order with expected metadata', () => {
+      assert.strictEqual(ASSET_SETS.length, 4);
 
       const expectedSets = [
         {
           sheetId: 1,
-          id: 'grass',
-          label: 'Grass',
-          path: '/Pixel Art Top Down - Basic v1.2.3/Texture/TX Tileset Grass.png',
-          width: 256,
+          id: 'ground',
+          label: 'Ground',
+          path: '/tilesets/synapse/synapse_ground.png',
+          width: 512,
           height: 256,
-          cols: 8,
+          cols: 16,
           rows: 8,
           tileSize: 32,
-          excludedIndices: [62, 63],
         },
         {
           sheetId: 2,
-          id: 'stone_ground',
-          label: 'Stone Ground',
-          path: '/Pixel Art Top Down - Basic v1.2.3/Texture/TX Tileset Stone Ground.png',
-          width: 256,
-          height: 256,
-          cols: 8,
-          rows: 8,
+          id: 'plants',
+          label: 'Plants',
+          path: '/tilesets/synapse/synapse_plants.png',
+          width: 512,
+          height: 512,
+          cols: 16,
+          rows: 16,
           tileSize: 32,
         },
         {
           sheetId: 3,
-          id: 'wall',
-          label: 'Walls',
-          path: '/Pixel Art Top Down - Basic v1.2.3/Texture/TX Tileset Wall.png',
+          id: 'structures',
+          label: 'Structures',
+          path: '/tilesets/synapse/synapse_structures.png',
           width: 512,
           height: 512,
           cols: 16,
@@ -112,35 +111,13 @@ describe('assetRegistry', () => {
         },
         {
           sheetId: 4,
-          id: 'struct',
-          label: 'Structures',
-          path: '/Pixel Art Top Down - Basic v1.2.3/Texture/TX Struct.png',
-          width: 512,
-          height: 512,
-          cols: 16,
-          rows: 16,
-          tileSize: 32,
-        },
-        {
-          sheetId: 5,
           id: 'props',
           label: 'Props',
-          path: '/Pixel Art Top Down - Basic v1.2.3/Texture/TX Props.png',
+          path: '/tilesets/synapse/synapse_props.png',
           width: 512,
-          height: 512,
+          height: 256,
           cols: 16,
-          rows: 16,
-          tileSize: 32,
-        },
-        {
-          sheetId: 6,
-          id: 'plant',
-          label: 'Plants',
-          path: '/Pixel Art Top Down - Basic v1.2.3/Texture/TX Plant.png',
-          width: 512,
-          height: 512,
-          cols: 16,
-          rows: 16,
+          rows: 8,
           tileSize: 32,
         },
       ];
@@ -157,11 +134,7 @@ describe('assetRegistry', () => {
         assert.strictEqual(actual.cols, expected.cols);
         assert.strictEqual(actual.rows, expected.rows);
         assert.strictEqual(actual.tileSize, expected.tileSize);
-      }
-
-      assert.deepStrictEqual(ASSET_SETS[0].excludedIndices, [62, 63]);
-      for (let i = 1; i < ASSET_SETS.length; i++) {
-        assert.deepStrictEqual(ASSET_SETS[i].excludedIndices ?? [], []);
+        assert.deepStrictEqual(actual.excludedIndices ?? [], []);
       }
     });
 
@@ -172,7 +145,7 @@ describe('assetRegistry', () => {
 
       assert.strictEqual(getAssetSetBySheetId(0), undefined);
       assert.strictEqual(getAssetSetBySheetId(-1), undefined);
-      assert.strictEqual(getAssetSetBySheetId(7), undefined);
+      assert.strictEqual(getAssetSetBySheetId(5), undefined);
       assert.strictEqual(getAssetSetBySheetId(255), undefined);
     });
   });
@@ -206,33 +179,36 @@ describe('assetRegistry', () => {
       assert.strictEqual(hasOpaquePixels(rgba, imageWidth, 1, 1, 4), true);
     });
 
-    it('extracts non-empty tile indices and excludes marker indices on Grass', () => {
-      const grassSet = ASSET_SETS[0];
-      const rgba = new Uint8ClampedArray(grassSet.width * grassSet.height * 4);
+    it('extracts non-empty tile indices and excludes configured excludedIndices', () => {
+      const customSet: AssetSetDefinition = {
+        ...ASSET_SETS[0],
+        excludedIndices: [62, 63],
+      };
+      const rgba = new Uint8ClampedArray(customSet.width * customSet.height * 4);
 
       // Tile 0 (col 0, row 0)
-      paintPixel(rgba, grassSet.width, 0, 0, 100, 200, 50, 255);
-      // Tile 9 (col 1, row 1)
-      paintPixel(rgba, grassSet.width, 32 + 15, 32 + 15, 100, 200, 50, 128);
-      // Tile 61 (col 5, row 7)
-      paintPixel(rgba, grassSet.width, 5 * 32 + 1, 7 * 32 + 1, 200, 200, 200, 255);
-      // Excluded marker tiles 62 (col 6, row 7) and 63 (col 7, row 7)
-      paintPixel(rgba, grassSet.width, 6 * 32, 7 * 32, 255, 0, 0, 255);
-      paintPixel(rgba, grassSet.width, 7 * 32, 7 * 32, 255, 0, 0, 255);
+      paintPixel(rgba, customSet.width, 0, 0, 100, 200, 50, 255);
+      // Tile 17 (col 1, row 1)
+      paintPixel(rgba, customSet.width, 32 + 15, 32 + 15, 100, 200, 50, 128);
+      // Tile 61 (col 13, row 3)
+      paintPixel(rgba, customSet.width, 13 * 32 + 1, 3 * 32 + 1, 200, 200, 200, 255);
+      // Excluded marker tiles 62 (col 14, row 3) and 63 (col 15, row 3)
+      paintPixel(rgba, customSet.width, 14 * 32, 3 * 32, 255, 0, 0, 255);
+      paintPixel(rgba, customSet.width, 15 * 32, 3 * 32, 255, 0, 0, 255);
 
-      const indices = extractNonEmptyTileIndices(rgba, grassSet);
-      assert.deepStrictEqual(indices, [0, 9, 61]);
+      const indices = extractNonEmptyTileIndices(rgba, customSet);
+      assert.deepStrictEqual(indices, [0, 17, 61]);
     });
 
     it('extracts non-empty tile indices on 512x512 sets without excluded indices', () => {
-      const propsSet: AssetSetDefinition = ASSET_SETS[4];
-      const rgba = new Uint8ClampedArray(propsSet.width * propsSet.height * 4);
+      const plantsSet: AssetSetDefinition = ASSET_SETS[1];
+      const rgba = new Uint8ClampedArray(plantsSet.width * plantsSet.height * 4);
 
       // Tile 17 (col 1, row 1) and tile 255 (col 15, row 15)
-      paintPixel(rgba, propsSet.width, 1 * 32 + 4, 1 * 32 + 4, 255, 255, 0, 255);
-      paintPixel(rgba, propsSet.width, 15 * 32 + 31, 15 * 32 + 31, 0, 255, 255, 255);
+      paintPixel(rgba, plantsSet.width, 1 * 32 + 4, 1 * 32 + 4, 255, 255, 0, 255);
+      paintPixel(rgba, plantsSet.width, 15 * 32 + 31, 15 * 32 + 31, 0, 255, 255, 255);
 
-      const indices = extractNonEmptyTileIndices(rgba, propsSet);
+      const indices = extractNonEmptyTileIndices(rgba, plantsSet);
       assert.deepStrictEqual(indices, [17, 255]);
     });
   });

@@ -184,7 +184,7 @@ const initialState = {
   cullingTelemetry: { visibleCount: 0, loadedCount: 0, pooledCount: 0 },
   showDebugOverlay: false,
   inspectInsetCulling: false,
-  showNoiseVisualizer: true,
+  showNoiseVisualizer: false,
   zoomLevel: 1.0,
   activeTileNoise: null,
 };
