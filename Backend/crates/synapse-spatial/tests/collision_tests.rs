@@ -1,6 +1,8 @@
+use synapse_spatial::world_noise::WorldBiome;
 use synapse_spatial::{
-    fbm_2d, hash_2d, value_noise_2d, voronoi_2d, CollisionEngine, WorldNoise, BASE_SPEED,
-    DEFAULT_PLAYER_HALF_SIZE, DEFAULT_TILE_SIZE, SPRINT_SPEED,
+    fbm_2d, hash_2d, value_noise_2d, voronoi_2d, ColliderType, CollisionEngine, HousePart,
+    VillagePropType, WorldNoise, AABB, BASE_SPEED, DEFAULT_PLAYER_HALF_SIZE, DEFAULT_TILE_SIZE,
+    SPRINT_SPEED,
 };
 
 #[test]
@@ -193,4 +195,171 @@ fn test_resolve_movement_zero_input() {
     assert!(!res.x_blocked);
     assert!(!res.y_blocked);
     assert!(res.collider.is_none());
+}
+
+#[test]
+fn test_is_water_at_suppressed_inside_villages() {
+    let world = WorldNoise::new(42);
+    let mut village_tiles_checked = 0;
+
+    for tx in -200..=200 {
+        for ty in -200..=200 {
+            if let Some(village) = world.get_village_at(tx, ty) {
+                if village.is_inside {
+                    village_tiles_checked += 1;
+                    assert!(
+                        !world.is_water_at(tx, ty),
+                        "is_water_at({}, {}) must be false inside village",
+                        tx,
+                        ty
+                    );
+                }
+            }
+        }
+    }
+
+    assert!(
+        village_tiles_checked > 0,
+        "Expected to find at least one village tile in scan"
+    );
+}
+
+#[test]
+fn test_get_tree_at_suppressed_in_rocky_paver_and_desert_arid() {
+    let world = WorldNoise::new(42);
+    let mut rocky_count = 0;
+    let mut desert_count = 0;
+
+    for tx in -300..=300 {
+        for ty in -300..=300 {
+            let biome = world.get_biome_at(tx, ty);
+            match biome {
+                WorldBiome::RockyPaver => {
+                    rocky_count += 1;
+                    assert!(
+                        world.get_tree_at(tx, ty).is_none(),
+                        "Tree should not spawn on RockyPaver at ({}, {})",
+                        tx,
+                        ty
+                    );
+                }
+                WorldBiome::DesertArid => {
+                    desert_count += 1;
+                    assert!(
+                        world.get_tree_at(tx, ty).is_none(),
+                        "Tree should not spawn on DesertArid at ({}, {})",
+                        tx,
+                        ty
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    assert!(rocky_count > 0, "Expected to sample RockyPaver biome tiles");
+    assert!(desert_count > 0, "Expected to sample DesertArid biome tiles");
+}
+
+#[test]
+fn test_collision_blocks_all_four_tiles_of_2x2_well() {
+    let world = WorldNoise::new(42);
+    let engine = CollisionEngine::new(world);
+
+    let mut well_pos = None;
+    'outer: for tx in -200..=200 {
+        for ty in -200..=200 {
+            if let Some(village) = engine.world_noise.get_village_at(tx, ty) {
+                if village.is_inside {
+                    if let Some(info) = village.tile_info {
+                        if let Some(prop) = info.prop {
+                            if prop.prop_type == VillagePropType::Well {
+                                well_pos = Some((tx, ty));
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let (wx, wy) = well_pos.expect("Expected to find a Well prop in a village");
+    let well_tiles = [(wx, wy - 1), (wx + 1, wy - 1), (wx, wy), (wx + 1, wy)];
+
+    for (tx, ty) in well_tiles {
+        let cx = (tx as f64) * engine.tile_size + 32.0;
+        let cy = (ty as f64) * engine.tile_size + 32.0;
+        let box_ = AABB {
+            min_x: cx - 14.0,
+            min_y: cy - 14.0,
+            max_x: cx + 14.0,
+            max_y: cy + 14.0,
+        };
+        let hit = engine.check_collision(&box_);
+        assert!(
+            hit.is_some(),
+            "Expected collision on 2x2 well tile ({}, {})",
+            tx,
+            ty
+        );
+        assert_eq!(
+            hit.unwrap().collider_type,
+            ColliderType::PropWell,
+            "Expected PropWell collider on tile ({}, {})",
+            tx,
+            ty
+        );
+    }
+
+    // Verify movement from just outside the top-right well tile (wx + 1, wy - 1) is blocked
+    let start_x = ((wx + 2) as f64) * engine.tile_size + 14.0 + 2.0;
+    let start_y = ((wy - 1) as f64) * engine.tile_size + 32.0;
+    let res = engine.resolve_movement(start_x, start_y, -1.0, 0.0, 240.0, 0.1, 14.0, 14.0);
+    assert!(
+        res.x_blocked,
+        "Movement into top-right tile of 2x2 well must be blocked"
+    );
+}
+
+#[test]
+fn test_collision_blocks_house_interior_tiles() {
+    let world = WorldNoise::new(42);
+    let engine = CollisionEngine::new(world);
+
+    let mut interior_pos = None;
+    'outer: for tx in -200..=200 {
+        for ty in -200..=200 {
+            if let Some(village) = engine.world_noise.get_village_at(tx, ty) {
+                if village.is_inside {
+                    if let Some(info) = village.tile_info {
+                        if let Some(house) = info.house {
+                            if house.part == HousePart::Interior {
+                                interior_pos = Some((tx, ty));
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let (ix, iy) = interior_pos.expect("Expected to find a HousePart::Interior tile");
+    let cx = (ix as f64) * engine.tile_size + 32.0;
+    let cy = (iy as f64) * engine.tile_size + 32.0;
+    let box_ = AABB {
+        min_x: cx - 14.0,
+        min_y: cy - 14.0,
+        max_x: cx + 14.0,
+        max_y: cy + 14.0,
+    };
+    let hit = engine.check_collision(&box_);
+    assert!(
+        hit.is_some(),
+        "Expected collision on HousePart::Interior tile ({}, {})",
+        ix,
+        iy
+    );
+    assert_eq!(hit.unwrap().collider_type, ColliderType::HouseWall);
 }

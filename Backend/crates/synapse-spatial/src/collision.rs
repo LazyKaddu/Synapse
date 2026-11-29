@@ -74,13 +74,14 @@ impl CollisionEngine {
 
         let mut colliders = Vec::new();
 
-        for tx in min_tx..=max_tx {
-            for ty in min_ty..=max_ty {
+        for tx in (min_tx - 1)..=max_tx {
+            for ty in min_ty..=(max_ty + 1) {
+                let in_bounds = tx >= min_tx && ty <= max_ty;
                 let tile_origin_x = (tx as f64) * self.tile_size;
                 let tile_origin_y = (ty as f64) * self.tile_size;
 
                 // 1. Water Body Check
-                if self.world_noise.is_water_at(tx, ty) {
+                if in_bounds && self.world_noise.is_water_at(tx, ty) {
                     colliders.push(WorldCollider {
                         collider_type: ColliderType::Water,
                         label: "Water Basin".to_string(),
@@ -100,39 +101,41 @@ impl CollisionEngine {
                 if let Some(village) = self.world_noise.get_village_at(tx, ty) {
                     if village.is_inside {
                         if let Some(info) = village.tile_info {
-                            if let Some(house) = info.house {
-                                match house.part {
-                                    HousePart::Wall => {
-                                        colliders.push(WorldCollider {
-                                            collider_type: ColliderType::HouseWall,
-                                            label: format!("House Wall ({})", house.house_name),
-                                            tx,
-                                            ty,
-                                            aabb: AABB {
-                                                min_x: tile_origin_x,
-                                                min_y: tile_origin_y,
-                                                max_x: tile_origin_x + self.tile_size,
-                                                max_y: tile_origin_y + self.tile_size,
-                                            },
-                                        });
-                                        continue;
+                            if in_bounds {
+                                if let Some(house) = info.house {
+                                    match house.part {
+                                        HousePart::Wall | HousePart::Interior => {
+                                            colliders.push(WorldCollider {
+                                                collider_type: ColliderType::HouseWall,
+                                                label: format!("House Wall ({})", house.house_name),
+                                                tx,
+                                                ty,
+                                                aabb: AABB {
+                                                    min_x: tile_origin_x,
+                                                    min_y: tile_origin_y,
+                                                    max_x: tile_origin_x + self.tile_size,
+                                                    max_y: tile_origin_y + self.tile_size,
+                                                },
+                                            });
+                                            continue;
+                                        }
+                                        HousePart::Roof => {
+                                            colliders.push(WorldCollider {
+                                                collider_type: ColliderType::HouseRoof,
+                                                label: format!("House Roof ({})", house.house_name),
+                                                tx,
+                                                ty,
+                                                aabb: AABB {
+                                                    min_x: tile_origin_x,
+                                                    min_y: tile_origin_y,
+                                                    max_x: tile_origin_x + self.tile_size,
+                                                    max_y: tile_origin_y + self.tile_size,
+                                                },
+                                            });
+                                            continue;
+                                        }
+                                        HousePart::Door => {}
                                     }
-                                    HousePart::Roof => {
-                                        colliders.push(WorldCollider {
-                                            collider_type: ColliderType::HouseRoof,
-                                            label: format!("House Roof ({})", house.house_name),
-                                            tx,
-                                            ty,
-                                            aabb: AABB {
-                                                min_x: tile_origin_x,
-                                                min_y: tile_origin_y,
-                                                max_x: tile_origin_x + self.tile_size,
-                                                max_y: tile_origin_y + self.tile_size,
-                                            },
-                                        });
-                                        continue;
-                                    }
-                                    HousePart::Door | HousePart::Interior => {}
                                 }
                             }
 
@@ -146,14 +149,14 @@ impl CollisionEngine {
                                             ty,
                                             aabb: AABB {
                                                 min_x: tile_origin_x + 8.0,
-                                                min_y: tile_origin_y + 8.0,
-                                                max_x: tile_origin_x + self.tile_size - 8.0,
+                                                min_y: tile_origin_y - self.tile_size + 8.0,
+                                                max_x: tile_origin_x + self.tile_size * 2.0 - 8.0,
                                                 max_y: tile_origin_y + self.tile_size - 8.0,
                                             },
                                         });
                                         continue;
                                     }
-                                    VillagePropType::Lantern => {
+                                    VillagePropType::Lantern if in_bounds => {
                                         colliders.push(WorldCollider {
                                             collider_type: ColliderType::PropObstacle,
                                             label: "Street Lantern".to_string(),
@@ -168,7 +171,7 @@ impl CollisionEngine {
                                         });
                                         continue;
                                     }
-                                    _ => {
+                                    _ if in_bounds => {
                                         colliders.push(WorldCollider {
                                             collider_type: ColliderType::PropObstacle,
                                             label: prop.label.to_string(),
@@ -183,10 +186,15 @@ impl CollisionEngine {
                                         });
                                         continue;
                                     }
+                                    _ => {}
                                 }
                             }
                         }
                     }
+                }
+
+                if !in_bounds {
+                    continue;
                 }
 
                 // 3. Tree Trunk Anchor Check
