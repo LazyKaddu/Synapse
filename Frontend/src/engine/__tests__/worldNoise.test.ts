@@ -7,6 +7,7 @@ import {
   WORLD_BIOMES,
   NOISE_PALETTE,
   getNoiseVisualTile,
+  type TreePlacement,
   type WorldBiome,
 } from '../procedural/worldNoise.ts';
 
