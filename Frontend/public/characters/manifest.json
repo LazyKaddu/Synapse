@@ -1,0 +1,209 @@
+{
+  "frameSize": 64,
+  "directions": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N",
+    "NE",
+    "E",
+    "SE"
+  ],
+  "bodyTypes": [
+    "male",
+    "female"
+  ],
+  "animations": {
+    "idle": {
+      "frames": 4,
+      "fps": 5,
+      "loop": true
+    },
+    "walk": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true
+    },
+    "sprint": {
+      "frames": 6,
+      "fps": 14,
+      "loop": true
+    },
+    "interact": {
+      "frames": 4,
+      "fps": 10,
+      "loop": false
+    },
+    "wave": {
+      "frames": 4,
+      "fps": 8,
+      "loop": false
+    }
+  },
+  "wearables": {
+    "shoes": [
+      "sneakers",
+      "boots",
+      "sandals"
+    ],
+    "tops": [
+      "tshirt",
+      "hoodie",
+      "jacket"
+    ],
+    "accessories": [
+      "none",
+      "cap",
+      "beanie",
+      "glasses",
+      "backpack"
+    ]
+  },
+  "templatePalette": {
+    "transparent": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "outline": [
+      20,
+      20,
+      30,
+      255
+    ],
+    "sclera": [
+      248,
+      250,
+      252,
+      255
+    ],
+    "sole": [
+      224,
+      228,
+      236,
+      255
+    ],
+    "skinHi": [
+      255,
+      223,
+      196,
+      255
+    ],
+    "skin": [
+      240,
+      192,
+      152,
+      255
+    ],
+    "skinLo": [
+      200,
+      144,
+      104,
+      255
+    ],
+    "hairHi": [
+      160,
+      96,
+      48,
+      255
+    ],
+    "hair": [
+      120,
+      64,
+      24,
+      255
+    ],
+    "hairLo": [
+      80,
+      40,
+      8,
+      255
+    ],
+    "eyes": [
+      40,
+      96,
+      200,
+      255
+    ],
+    "topHi": [
+      96,
+      192,
+      248,
+      255
+    ],
+    "top": [
+      48,
+      144,
+      216,
+      255
+    ],
+    "topLo": [
+      24,
+      96,
+      160,
+      255
+    ],
+    "bottomHi": [
+      96,
+      120,
+      152,
+      255
+    ],
+    "bottom": [
+      64,
+      84,
+      112,
+      255
+    ],
+    "bottomLo": [
+      40,
+      54,
+      74,
+      255
+    ],
+    "shoesHi": [
+      232,
+      80,
+      80,
+      255
+    ],
+    "shoes": [
+      192,
+      40,
+      40,
+      255
+    ],
+    "shoesLo": [
+      136,
+      24,
+      24,
+      255
+    ],
+    "accHi": [
+      248,
+      208,
+      72,
+      255
+    ],
+    "acc": [
+      216,
+      168,
+      32,
+      255
+    ],
+    "accLo": [
+      160,
+      120,
+      16,
+      255
+    ],
+    "shadowFloor": [
+      15,
+      23,
+      42,
+      70
+    ]
+  }
+}
