@@ -8,6 +8,8 @@ import {
   decodeServerBinaryPacket,
 } from './binary.ts';
 import { useSocialStore } from '../store/socialStore.ts';
+import { useCharacterAppearanceStore } from '../store/characterAppearanceStore.ts';
+import { type CharacterAppearance } from '../engine/character/characterTypes.ts';
 
 export type BinaryPacketCallback = (packet: ServerBinaryPacket) => void;
 export type SocialPacketCallback = (message: SocialMessage) => void;
@@ -57,6 +59,11 @@ export class GameSocketClient {
               }
               // Invoke socialStore directly
               useSocialStore.getState().handleSocialMessage(social);
+              if (social.type === 'CharacterAppearanceSync') {
+                useCharacterAppearanceStore
+                  .getState()
+                  .setRemoteAppearance(social.character_id, social.appearance);
+              }
             } catch (err) {
               console.error('Failed to parse social JSON frame:', err);
             }
@@ -102,6 +109,13 @@ export class GameSocketClient {
       const packet = encodeClientAction(actionId);
       this.ws.send(packet as unknown as BufferSource);
     }
+  }
+
+  sendAppearanceUpdate(appearance: CharacterAppearance): void {
+    this.sendSocialJson({
+      type: 'CharacterAppearanceUpdate',
+      appearance,
+    });
   }
 
   sendChatMessage(channel: string, sender: string, content: string): void {
