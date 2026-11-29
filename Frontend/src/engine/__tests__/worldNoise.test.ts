@@ -269,6 +269,7 @@ describe('4. Water/pond continentalness thresholding', () => {
     const wn = new WorldNoise({
       seed: 5555,
       waterThreshold: threshold,
+      villageRarity: 0,
     });
 
     for (let x = -100; x <= 100; x += 10) {
@@ -288,8 +289,8 @@ describe('4. Water/pond continentalness thresholding', () => {
   });
 
   it('responds correctly to custom waterThreshold configurations', () => {
-    const wnDry = new WorldNoise({ seed: 333, waterThreshold: 0.0 });
-    const wnWet = new WorldNoise({ seed: 333, waterThreshold: 1.0 });
+    const wnDry = new WorldNoise({ seed: 333, waterThreshold: 0.0, villageRarity: 0 });
+    const wnWet = new WorldNoise({ seed: 333, waterThreshold: 1.0, villageRarity: 0 });
 
     for (let x = -20; x <= 20; x += 5) {
       for (let y = -20; y <= 20; y += 5) {

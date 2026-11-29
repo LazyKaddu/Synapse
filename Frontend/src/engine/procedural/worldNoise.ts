@@ -259,8 +259,13 @@ export class WorldNoise {
 
   /**
    * Returns true if continentalness falls below the water threshold depression.
+   * Village territory is always dry land so houses, roads, and props never spawn on water.
    */
   isWaterAt(x: number, y: number): boolean {
+    const village = this.getVillageAt(Math.floor(x), Math.floor(y));
+    if (village && village.isInside) {
+      return false;
+    }
     return this.sampleContinentalness(x, y) < this.config.waterThreshold;
   }
 
@@ -304,6 +309,11 @@ export class WorldNoise {
    */
   getTreeAt(tx: number, ty: number): TreePlacement | null {
     if (this.isWaterAt(tx, ty)) {
+      return null;
+    }
+
+    const biome = this.getBiomeAt(tx, ty);
+    if (biome === 'rocky_paver' || biome === 'desert_arid') {
       return null;
     }
 
@@ -364,16 +374,96 @@ export class WorldNoise {
   getVillageAt(tx: number, ty: number): VillageInfo | null {
     const cellSize = this.config.villageCellSize;
     const voronoi = this.sampleVillageVoronoi(tx, ty, cellSize);
+    const radius = this.config.villageRadius;
 
-    // Deterministic spawn rarity check per Voronoi cell
+    const evaluateCell = (cCol: number, cRow: number): VillageInfo | null => {
+      const spawnHash = hash2D(cCol, cRow, this.seeds.villageVoronoi + 101);
+      if (spawnHash >= this.config.villageRarity) {
+        return null;
+      }
+
+      const plazaX = Math.floor(
+        (cCol + hash2D(cCol, cRow, this.seeds.villageVoronoi)) * cellSize
+      );
+      const plazaY = Math.floor(
+        (cRow + hash2D(cCol, cRow, (this.seeds.villageVoronoi ^ 0x9e3779b9) | 0)) *
+          cellSize
+      );
+
+      const dx = tx - plazaX;
+      const dy = ty - plazaY;
+      const distanceToCenter = Math.hypot(dx, dy);
+      if (distanceToCenter > radius) {
+        return null;
+      }
+
+      const cellId =
+        ((Math.imul(cCol | 0, 73856093) ^ Math.imul(cRow | 0, 19349663)) >>> 0);
+      const normalizedRadius = radius > 0 ? distanceToCenter / radius : 0;
+      const isPlaza = distanceToCenter <= Math.max(2, Math.floor(radius * 0.25));
+      const tileInfo = this.villageGen.getVillageTileAt(
+        tx,
+        ty,
+        cellId,
+        cCol,
+        cRow,
+        plazaX,
+        plazaY
+      );
+
+      return {
+        cellId,
+        centerCol: cCol,
+        centerRow: cRow,
+        plazaCenter: {
+          x: plazaX,
+          y: plazaY,
+          col: plazaX,
+          row: plazaY,
+        },
+        distanceToCenter,
+        radius,
+        normalizedRadius,
+        hasVillage: true,
+        isPlaza,
+        isInside: true,
+        villageName: tileInfo.villageName,
+        district: tileInfo.district,
+        tileInfo,
+      };
+    };
+
+    // Fast path: check primary Voronoi cell first
+    const primary = evaluateCell(voronoi.centerCol, voronoi.centerRow);
+    if (primary) {
+      return primary;
+    }
+
+    // Fallback: if a neighboring active village overlaps this tile across a Voronoi bisector
+    const iX = Math.floor(tx / cellSize);
+    const iY = Math.floor(ty / cellSize);
+    let best: VillageInfo | null = null;
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        const cCol = iX + ox;
+        const cRow = iY + oy;
+        if (cCol === voronoi.centerCol && cRow === voronoi.centerRow) continue;
+        const candidate = evaluateCell(cCol, cRow);
+        if (candidate && (!best || candidate.distanceToCenter < best.distanceToCenter)) {
+          best = candidate;
+        }
+      }
+    }
+    if (best) {
+      return best;
+    }
+
+    // Preserve outside-radius metadata when primary cell has a village
     const spawnHash = hash2D(voronoi.centerCol, voronoi.centerRow, this.seeds.villageVoronoi + 101);
-    const hasVillage = spawnHash < this.config.villageRarity;
-
-    if (!hasVillage) {
+    if (spawnHash >= this.config.villageRarity) {
       return null;
     }
 
-    // Plaza center derived from Voronoi cell feature point in tile coordinates
     const plazaX = Math.floor(
       (voronoi.centerCol + hash2D(voronoi.centerCol, voronoi.centerRow, this.seeds.villageVoronoi)) *
         cellSize
@@ -383,26 +473,8 @@ export class WorldNoise {
         hash2D(voronoi.centerCol, voronoi.centerRow, (this.seeds.villageVoronoi ^ 0x9e3779b9) | 0)) *
         cellSize
     );
-
-    const dx = tx - plazaX;
-    const dy = ty - plazaY;
-    const distanceToCenter = Math.hypot(dx, dy);
-    const radius = this.config.villageRadius;
+    const distanceToCenter = Math.hypot(tx - plazaX, ty - plazaY);
     const normalizedRadius = radius > 0 ? distanceToCenter / radius : 0;
-    const isPlaza = distanceToCenter <= Math.max(2, Math.floor(radius * 0.25));
-    const isInside = distanceToCenter <= radius;
-
-    const tileInfo = isInside
-      ? this.villageGen.getVillageTileAt(
-          tx,
-          ty,
-          voronoi.cellId,
-          voronoi.centerCol,
-          voronoi.centerRow,
-          plazaX,
-          plazaY
-        )
-      : undefined;
 
     return {
       cellId: voronoi.cellId,
@@ -418,11 +490,8 @@ export class WorldNoise {
       radius,
       normalizedRadius,
       hasVillage: true,
-      isPlaza,
-      isInside,
-      villageName: tileInfo?.villageName,
-      district: tileInfo?.district,
-      tileInfo,
+      isPlaza: false,
+      isInside: false,
     };
   }
 }

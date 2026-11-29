@@ -77,6 +77,7 @@ export class CollisionEngine {
 
   /**
    * Retrieves all solid colliders in the integer tile range covering the given area.
+   * Expands scan by (minTx - 1, maxTy + 1) to catch 2x2 prop_well footprints anchored at (tx, ty).
    */
   getCollidersInArea(area: AABB): WorldCollider[] {
     const minTx = Math.floor(area.minX / this.tileSize);
@@ -86,13 +87,14 @@ export class CollisionEngine {
 
     const colliders: WorldCollider[] = [];
 
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      for (let ty = minTy; ty <= maxTy; ty++) {
+    for (let tx = minTx - 1; tx <= maxTx; tx++) {
+      for (let ty = minTy; ty <= maxTy + 1; ty++) {
+        const inCoreArea = tx >= minTx && tx <= maxTx && ty >= minTy && ty <= maxTy;
         const tileOriginX = tx * this.tileSize;
         const tileOriginY = ty * this.tileSize;
 
         // 1. Water Body Check (Ponds / Lakes / Oceans)
-        if (this.worldNoise.isWaterAt(tx, ty)) {
+        if (inCoreArea && this.worldNoise.isWaterAt(tx, ty)) {
           colliders.push({
             type: 'water',
             label: 'Water Basin',
@@ -114,9 +116,9 @@ export class CollisionEngine {
         if (village && village.isInside && village.tileInfo) {
           const info = village.tileInfo;
 
-          // Village House Walls & Roofs (Doors and interior floor are walkable)
-          if (info.house) {
-            if (info.housePart === 'wall') {
+          // Village House Walls, Interior & Roofs (Doors remain walkable)
+          if (inCoreArea && info.house) {
+            if (info.housePart === 'wall' || info.housePart === 'interior') {
               colliders.push({
                 type: 'house_wall',
                 label: `House Wall (${info.house.model.name})`,
@@ -145,10 +147,10 @@ export class CollisionEngine {
               });
               continue;
             }
-            // Doors and interior floor have no collider -> walkable!
+            // Doors have no collider -> walkable!
           }
 
-          // Village Props (Town well, crates, barrels, lanterns, benches)
+          // Village Props (2x2 Town well, crates, barrels, lanterns, benches)
           if (info.prop) {
             if (info.prop.type === 'well') {
               colliders.push({
@@ -158,13 +160,13 @@ export class CollisionEngine {
                 ty,
                 aabb: {
                   minX: tileOriginX + 8,
-                  minY: tileOriginY + 8,
-                  maxX: tileOriginX + this.tileSize - 8,
+                  minY: tileOriginY - this.tileSize + 8,
+                  maxX: tileOriginX + this.tileSize * 2 - 8,
                   maxY: tileOriginY + this.tileSize - 8,
                 },
               });
               continue;
-            } else if (info.prop.type === 'lantern') {
+            } else if (inCoreArea && info.prop.type === 'lantern') {
               colliders.push({
                 type: 'prop_obstacle',
                 label: 'Street Lantern',
@@ -178,7 +180,7 @@ export class CollisionEngine {
                 },
               });
               continue;
-            } else {
+            } else if (inCoreArea) {
               // Crates, barrels, benches, fences
               colliders.push({
                 type: 'prop_obstacle',
@@ -199,21 +201,23 @@ export class CollisionEngine {
 
         // 3. Tree Trunk Anchor Check
         // Trees have overhead canopy (walkable) but solid trunk base (32x32 center box)
-        const tree = this.worldNoise.getTreeAt(tx, ty);
-        if (tree) {
-          // Center 32x32 trunk collision box in 64px tile
-          colliders.push({
-            type: 'tree_trunk',
-            label: `Tree Trunk [${tree.maturity?.toUpperCase() ?? 'TREE'}]`,
-            tx,
-            ty,
-            aabb: {
-              minX: tileOriginX + 16,
-              minY: tileOriginY + 16,
-              maxX: tileOriginX + this.tileSize - 16,
-              maxY: tileOriginY + this.tileSize - 16,
-            },
-          });
+        if (inCoreArea) {
+          const tree = this.worldNoise.getTreeAt(tx, ty);
+          if (tree) {
+            // Center 32x32 trunk collision box in 64px tile
+            colliders.push({
+              type: 'tree_trunk',
+              label: `Tree Trunk [${tree.maturity?.toUpperCase() ?? 'TREE'}]`,
+              tx,
+              ty,
+              aabb: {
+                minX: tileOriginX + 16,
+                minY: tileOriginY + 16,
+                maxX: tileOriginX + this.tileSize - 16,
+                maxY: tileOriginY + this.tileSize - 16,
+              },
+            });
+          }
         }
       }
     }

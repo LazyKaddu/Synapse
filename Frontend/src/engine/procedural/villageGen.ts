@@ -439,9 +439,22 @@ export class VillageGenerator {
     ];
 
     // Helper: checks if candidate building rectangle (with 2-tile margin) overlaps
-    // existing houses, plaza, or main streets
+    // existing houses, plaza, or main streets, and stays strictly inside village radius
     const canPlaceHouse = (bx: number, by: number, bw: number, bh: number): boolean => {
       const margin = this.config.houseMinSpacing;
+
+      // Ensure all 4 corners of the house are strictly inside radius - 1 so no tile is clipped
+      const corners: [number, number][] = [
+        [bx, by],
+        [bx + bw - 1, by],
+        [bx, by + bh - 1],
+        [bx + bw - 1, by + bh - 1],
+      ];
+      for (const [cx, cy] of corners) {
+        if (Math.hypot(cx - plazaX, cy - plazaY) > radius - 1) {
+          return false;
+        }
+      }
 
       // Check distance from plaza center: cannot overlap plaza square + 1 tile buffer
       const bCenterX = bx + bw / 2;
