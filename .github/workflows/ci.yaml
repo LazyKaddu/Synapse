@@ -6,13 +6,13 @@ on:
       - main
     paths:
       - 'Backend/**'
-      - '.github/workflows/ci.yaml'
+      - '.github/workflows/ci.yml'
   pull_request:
     branches:
       - main
     paths:
       - 'Backend/**'
-      - '.github/workflows/ci.yaml'
+      - '.github/workflows/ci.yml'
   workflow_dispatch:
     inputs:
       push_images:
@@ -66,10 +66,6 @@ jobs:
           SHA_SHORT=$(git rev-parse --short HEAD)
           echo "sha_short=${SHA_SHORT}" >> "$GITHUB_OUTPUT"
 
-          # Determine whether built images should be pushed to Docker Hub:
-          # - Pull Requests: false (build & validation only)
-          # - Workflow Dispatch: follows input flag (default true)
-          # - Push to main: true
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             echo "should_push=false" >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
@@ -110,38 +106,45 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   # ============================================================================
-  # Stage 2: Helm Chart & Kubernetes Deployment (Reserved Placeholder)
-  # ============================================================================
-  # This stage executes automatically after all Docker images have been built
-  # and pushed to Docker Hub. Keep this placeholder stage ready for your Helm
-  # deployment logic (e.g. updating values.yaml in a GitOps/ArgoCD repository).
+  # Stage 2: Update GitOps Helm Values (dev) -> Triggers ArgoCD Auto-Sync
   # ============================================================================
   update-helm-chart:
-    name: Update Helm Chart
+    name: Update Helm Chart (dev)
     needs: [build-and-push]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (github.event_name == 'push' || inputs.push_images == true)
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout App Repo (for commit SHA)
         uses: actions/checkout@v4
 
-      - name: Helm Chart Update Placeholder
-        run: |
-          SHA_SHORT=$(git rev-parse --short HEAD)
-          echo "=========================================================================="
-          echo "SYNAPSE HELM DEPLOYMENT STAGE (PLACEHOLDER)"
-          echo "=========================================================================="
-          echo "All backend images were successfully built and pushed to Docker Hub:"
-          echo "  - ${{ secrets.DOCKERHUB_USERNAME }}/synapse-gateway:sha-${SHA_SHORT}"
-          echo "  - ${{ secrets.DOCKERHUB_USERNAME }}/synapse-game-server:sha-${SHA_SHORT}"
-          echo "  - ${{ secrets.DOCKERHUB_USERNAME }}/synapse-worker:sha-${SHA_SHORT}"
-          echo "  - ${{ secrets.DOCKERHUB_USERNAME }}/synapse-pgbouncer:sha-${SHA_SHORT}"
-          echo ""
-          echo "Downstream Helm instructions to implement when your Helm repository is ready:"
-          echo "  1. Clone/checkout your Helm chart repository or locate local charts."
-          echo "  2. Use 'yq' or sed to update image.tag in values.yaml with 'sha-${SHA_SHORT}'."
-          echo "  3. Commit and push changes to trigger GitOps sync (ArgoCD / Flux CD),"
-          echo "     or run 'helm upgrade --install synapse ./helm/synapse --namespace synapse'."
-          echo "=========================================================================="
+      - name: Checkout GitOps Repo
+        uses: actions/checkout@v4
+        with:
+          repository: <your-github-org>/gitops-synapse
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops-synapse
 
+      - name: Install yq
+        uses: mikefarah/yq@v4
+
+      - name: Bump dev image tags in envs/dev/values.yaml
+        run: |
+          TAG="sha-$(git rev-parse --short HEAD)"
+          cd gitops-synapse
+          yq -i "
+            .gameserver.image.tag = \"${TAG}\" |
+            .gateway.image.tag = \"${TAG}\" |
+            .worker.image.tag = \"${TAG}\" |
+            .pgbouncer.image.tag = \"${TAG}\"
+          " envs/dev/values.yaml
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add envs/dev/values.yaml
+          if git diff --cached --quiet; then
+            echo "No tag changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(dev): bump backend services to ${TAG}"
+          git push
