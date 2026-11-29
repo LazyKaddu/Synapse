@@ -1,11 +1,11 @@
 use crate::state::AppState;
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
 use synapse_common::verify_jwt;
-use synapse_protocol::{CharacterDto, CreateCharacterRequest};
+use synapse_protocol::{CharacterDto, CreateCharacterRequest, UpdateCharacterAppearanceRequest};
 use synapse_storage::CharacterRepository;
 
 fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -44,6 +44,7 @@ pub async fn list_characters_handler(
             chunk_y: c.chunk_y,
             pos_x: c.pos_x,
             pos_y: c.pos_y,
+            appearance: Some(c.appearance),
         })
         .collect();
 
@@ -78,5 +79,40 @@ pub async fn create_character_handler(
         chunk_y: character.chunk_y,
         pos_x: character.pos_x,
         pos_y: character.pos_y,
+        appearance: Some(character.appearance),
+    }))
+}
+
+pub async fn update_character_appearance_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(character_id): Path<i64>,
+    Json(payload): Json<UpdateCharacterAppearanceRequest>,
+) -> std::result::Result<Json<CharacterDto>, (StatusCode, String)> {
+    let token = extract_bearer_token(&headers).ok_or_else(|| {
+        (
+            StatusCode::UNAUTHORIZED,
+            "Missing authorization header".to_string(),
+        )
+    })?;
+
+    let claims = verify_jwt(token, &state.config.auth.jwt_secret)
+        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+
+    let updated = state
+        .character_repo
+        .update_appearance(character_id, claims.account_id, claims.shard_id, &payload.appearance)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "Character not found".to_string()))?;
+
+    Ok(Json(CharacterDto {
+        character_id: updated.id,
+        display_name: updated.display_name,
+        chunk_x: updated.chunk_x,
+        chunk_y: updated.chunk_y,
+        pos_x: updated.pos_x,
+        pos_y: updated.pos_y,
+        appearance: Some(updated.appearance),
     }))
 }

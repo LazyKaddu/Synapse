@@ -641,4 +641,18 @@ export type SocialMessage =
   | GroupMsgReceivedMessage
   | GroupListSyncMessage
   | FetchChatHistoryMessage
-  | ChatHistorySyncMessage;
+  | ChatHistorySyncMessage
+  | {
+      type: 'CharacterAppearanceUpdate';
+      appearance: import('../engine/character/characterTypes.ts').CharacterAppearance;
+    }
+  | {
+      type: 'CharacterAppearanceSync';
+      character_id: number;
+      appearance: import('../engine/character/characterTypes.ts').CharacterAppearance;
+    }
+  | {
+      type: 'CharacterActionBroadcast';
+      character_id: number;
+      action_id: number;
+    };

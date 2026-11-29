@@ -22,6 +22,8 @@ import { usePrefabStore } from '../../store/prefabStore.ts';
 import { useTeleportStore } from '../../store/teleportStore.ts';
 import { gameSocket } from '../../network/socket.ts';
 import { BuildingEditorModal } from '../components/BuildingEditorModal.tsx';
+import { CharacterEditorModal } from '../components/CharacterEditorModal.tsx';
+import { useCharacterAppearanceStore } from '../../store/characterAppearanceStore.ts';
 import { CloseIcon, DiceIcon, PlaceIcon } from '../components/building-editor/icons.tsx';
 import { TOKENS } from '../components/building-editor/theme.ts';
 import { SocialSidebar } from '../components/social/index.ts';
@@ -72,6 +74,8 @@ export default function Game(): JSX.Element {
 
   // Building Editor & Prefab placement subscriptions
   const isEditorOpen = usePrefabStore((state) => state.isEditorOpen);
+  const isCharacterEditorOpen = useCharacterAppearanceStore((state) => state.isCharacterEditorOpen);
+  const setCharacterEditorOpen = useCharacterAppearanceStore((state) => state.setCharacterEditorOpen);
   const activePlacement = usePrefabStore((state) => state.activePlacement);
   const openEditor = usePrefabStore((state) => state.openEditor);
   const closeEditor = usePrefabStore((state) => state.closeEditor);
@@ -181,12 +185,12 @@ export default function Game(): JSX.Element {
 
   // Keep World movement pause synchronized with editor and teleporter modal states
   useEffect(() => {
-    const isPaused = isEditorOpen || isTeleportOpen;
+    const isPaused = isEditorOpen || isTeleportOpen || isCharacterEditorOpen;
     worldRef.current?.setEditorOpen(isPaused);
     if (isPaused) {
       worldRef.current?.updatePlacementPreview(null, 0, 0);
     }
-  }, [isEditorOpen, isTeleportOpen]);
+  }, [isEditorOpen, isTeleportOpen, isCharacterEditorOpen]);
 
   // Clear preview whenever activePlacement clears
   useEffect(() => {
@@ -908,6 +912,23 @@ export default function Game(): JSX.Element {
           </button>
           <button
             type="button"
+            onClick={() => setCharacterEditorOpen(true)}
+            title="Open Character Personalizer (P)"
+            style={{
+              background: 'rgba(56, 189, 248, 0.16)',
+              color: '#38bdf8',
+              border: '1px solid rgba(56, 189, 248, 0.4)',
+              borderRadius: 6,
+              padding: '7px 10px',
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Character [P]
+          </button>
+          <button
+            type="button"
             onClick={toggleTeleportModal}
             title="Open Teleporter Waypoints (T)"
             style={{
@@ -1052,6 +1073,10 @@ export default function Game(): JSX.Element {
           assetLibrary={assetLibrary}
           onClose={closeEditor}
         />
+      )}
+
+      {isCharacterEditorOpen && (
+        <CharacterEditorModal onClose={() => setCharacterEditorOpen(false)} />
       )}
 
       {/* Teleporter Modal Dialog & Screen Flash / Toast Feedback */}

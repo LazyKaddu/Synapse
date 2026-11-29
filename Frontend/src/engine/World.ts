@@ -28,6 +28,25 @@ import { RemotePlayerInterpolator } from './net/RemotePlayerInterpolator.ts';
 import type { ServerBinaryPacket } from '../network/opcodes.ts';
 import { gameSocket } from '../network/socket.ts';
 import { useGameStore } from '../store/gameStore.ts';
+import { useCharacterAppearanceStore } from '../store/characterAppearanceStore.ts';
+import { CharacterAnimator } from './character/CharacterAnimator.ts';
+import {
+  CharacterSpriteBuilder,
+  type CharacterTextureSet,
+} from './character/CharacterSpriteBuilder.ts';
+import {
+  appearanceHash,
+  defaultAppearanceForPlayer,
+  type CharacterAppearance,
+} from './character/characterTypes.ts';
+
+interface RemotePlayerVisual {
+  sprite: Sprite;
+  animator: CharacterAnimator;
+  textures: CharacterTextureSet | null;
+  appearanceHash: string;
+  loading: boolean;
+}
 
 export interface WorldConfig {
   seed: number;
@@ -73,7 +92,7 @@ export class World {
   // Client-Side Prediction & Remote Player Interpolation
   public readonly predictionController: PredictionController;
   public readonly remoteInterpolator: RemotePlayerInterpolator;
-  private readonly remotePlayerSprites = new Map<number, Graphics>();
+  private readonly remotePlayerSprites = new Map<number, RemotePlayerVisual>();
 
   // Configuration and dimensions
   private seed: number;
@@ -85,14 +104,17 @@ export class World {
   private worldNoise: WorldNoise;
   private lastInspectedTile: { tx: number; ty: number } | null = null;
 
-  private characterBox: Graphics;
+  private characterSprite: Sprite;
+  private characterAnimator = new CharacterAnimator();
+  private characterTextures: CharacterTextureSet | null = null;
+  private currentAppearanceHash = '';
+  private appearanceUnsubscribe: (() => void) | null = null;
   private debugGraphics: Graphics;
   private isInitialized = false;
   private isDestroyed = false;
   private isEditorOpen = false;
   private showDebugOverlay = false;
   private inspectInsetCulling = false;
-  private facingAngle = -Math.PI / 2;
   private lastTelemetry: CullingTelemetry = {
     visibleCount: -1,
     loadedCount: -1,
@@ -175,10 +197,14 @@ export class World {
       },
     });
 
-    // Character placeholder box (32x32 centered at player position)
-    this.characterBox = new Graphics();
-    this.createCharacterBox();
-    this.characterContainer.addChild(this.characterBox);
+    // Animated 64x64 player character sprite
+    this.characterSprite = new Sprite(Texture.EMPTY);
+    this.characterSprite.anchor.set(0.5, 0.72);
+    this.characterContainer.addChild(this.characterSprite);
+    this.loadLocalCharacterTextures(useCharacterAppearanceStore.getState().appearance);
+    this.appearanceUnsubscribe = useCharacterAppearanceStore.subscribe((state) => {
+      this.loadLocalCharacterTextures(state.appearance);
+    });
 
     // Debug overlay graphics
     this.debugGraphics = new Graphics();
@@ -224,7 +250,7 @@ export class World {
         this.playerX = safe.x;
         this.playerY = safe.y;
         this.predictionController.resetPosition(safe.x, safe.y);
-        this.characterBox.position.set(this.playerX, this.playerY);
+        this.characterSprite.position.set(this.playerX, this.playerY);
       }
       if (seedChanged || noiseColorsChanged || zoomChanged) {
         this.spritePool.clear();
@@ -281,7 +307,7 @@ export class World {
     this.playerX = safe.x;
     this.playerY = safe.y;
     this.predictionController.resetPosition(safe.x, safe.y);
-    this.characterBox.position.set(this.playerX, this.playerY);
+    this.characterSprite.position.set(this.playerX, this.playerY);
 
     this.updateCameraAndCulling();
   }
@@ -398,15 +424,32 @@ export class World {
     }
   }
 
-  private createCharacterBox(): void {
-    this.characterBox.clear();
-    // 32x32 box offset by -16,-16 to center on (playerX, playerY)
-    this.characterBox.rect(-16, -16, 32, 32);
-    this.characterBox.fill({ color: 0x38bdf8, alpha: 0.9 });
-    this.characterBox.stroke({ color: 0xffffff, width: 2 });
-    // Visor indicator pointing in current facing direction
-    this.characterBox.rect(-6, -12, 12, 6);
-    this.characterBox.fill({ color: 0x0f172a, alpha: 0.8 });
+  private loadLocalCharacterTextures(appearance: CharacterAppearance): void {
+    if (typeof document === 'undefined') return;
+    const hash = appearanceHash(appearance);
+    if (hash === this.currentAppearanceHash) return;
+    this.currentAppearanceHash = hash;
+    void CharacterSpriteBuilder.getTextureSet(appearance)
+      .then((textures) => {
+        if (this.isDestroyed || this.currentAppearanceHash !== hash) return;
+        this.characterTextures = textures;
+        this.syncCharacterSpriteFrame();
+      })
+      .catch((err) => {
+        console.warn('Failed to load character textures:', err);
+      });
+  }
+
+  private syncCharacterSpriteFrame(): void {
+    if (!this.characterTextures) return;
+    const frames =
+      this.characterTextures[this.characterAnimator.state]?.[
+        this.characterAnimator.directionRowIndex
+      ];
+    if (frames && frames.length > 0) {
+      this.characterSprite.texture =
+        frames[this.characterAnimator.frameIndex % frames.length];
+    }
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -428,6 +471,22 @@ export class World {
       useGameStore.getState().toggleInspectInsetCulling();
       return;
     }
+    if (e.code === 'KeyE' && !e.repeat) {
+      this.characterAnimator.triggerAction('interact');
+      this.syncCharacterSpriteFrame();
+      if (gameSocket.isConnected) gameSocket.sendAction(1);
+      return;
+    }
+    if ((e.code === 'KeyG' || e.code === 'Digit1') && !e.repeat) {
+      this.characterAnimator.triggerAction('wave');
+      this.syncCharacterSpriteFrame();
+      if (gameSocket.isConnected) gameSocket.sendAction(2);
+      return;
+    }
+    if (e.code === 'KeyP' && !e.repeat) {
+      useCharacterAppearanceStore.getState().toggleCharacterEditor();
+      return;
+    }
 
     this.keysDown.add(e.code);
   }
@@ -444,7 +503,7 @@ export class World {
     if (this.isDestroyed) return;
 
     this.processMovement(deltaSeconds);
-    this.updateRemotePlayers();
+    this.updateRemotePlayers(deltaSeconds);
     this.updateCameraAndCulling();
   }
 
@@ -470,7 +529,6 @@ export class World {
     if (rawDx !== 0 || rawDy !== 0) {
       this.isColliding = step.xBlocked || step.yBlocked;
       this.lastCollider = step.collider;
-      this.facingAngle = Math.atan2(rawDy, rawDx);
 
       // Sync player coordinates with store
       useGameStore.getState().setPlayerCoordinates(this.playerX, this.playerY, RENDER_TILE_SIZE);
@@ -486,9 +544,10 @@ export class World {
       }
     }
 
-    // Update character placeholder box position and facing rotation in world space
-    this.characterBox.position.set(this.playerX, this.playerY);
-    this.characterBox.rotation = this.facingAngle + Math.PI / 2;
+    // Update animated character sprite position and frame
+    this.characterAnimator.update(dt, rawDx, rawDy, isSprinting);
+    this.characterSprite.position.set(this.playerX, this.playerY);
+    this.syncCharacterSpriteFrame();
   }
 
   /**
@@ -509,8 +568,8 @@ export class World {
         if (res.mode === 'snap') {
           this.playerX = this.predictionController.renderX;
           this.playerY = this.predictionController.renderY;
-          if (this.characterBox) {
-            this.characterBox.position.set(this.playerX, this.playerY);
+          if (this.characterSprite) {
+            this.characterSprite.position.set(this.playerX, this.playerY);
           }
           useGameStore.getState().setPlayerCoordinates(this.playerX, this.playerY, RENDER_TILE_SIZE);
         }
@@ -531,10 +590,10 @@ export class World {
 
       case 'entity_despawn': {
         this.remoteInterpolator.removePlayer(packet.entityId);
-        const sprite = this.remotePlayerSprites.get(packet.entityId);
-        if (sprite) {
-          this.characterContainer.removeChild(sprite);
-          sprite.destroy();
+        const visual = this.remotePlayerSprites.get(packet.entityId);
+        if (visual) {
+          this.characterContainer.removeChild(visual.sprite);
+          visual.sprite.destroy();
           this.remotePlayerSprites.delete(packet.entityId);
         }
         break;
@@ -542,27 +601,58 @@ export class World {
     }
   }
 
-  private updateRemotePlayers(): void {
+  private updateRemotePlayers(dt: number): void {
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const remoteAppearances = useCharacterAppearanceStore.getState().remoteAppearances;
+
     for (const playerId of this.remoteInterpolator.getPlayerIds()) {
       const sample = this.remoteInterpolator.sample(playerId, nowMs);
       if (!sample) continue;
 
-      let sprite = this.remotePlayerSprites.get(playerId);
-      if (!sprite) {
-        sprite = new Graphics();
-        sprite.rect(-16, -16, 32, 32);
-        sprite.fill({ color: 0xf59e0b, alpha: 0.9 });
-        sprite.stroke({ color: 0xffffff, width: 2 });
-        sprite.rect(-6, -12, 12, 6);
-        sprite.fill({ color: 0x0f172a, alpha: 0.8 });
+      const appearance =
+        remoteAppearances.get(playerId) ?? defaultAppearanceForPlayer(playerId);
+      const hash = appearanceHash(appearance);
+
+      let visual = this.remotePlayerSprites.get(playerId);
+      if (!visual) {
+        const sprite = new Sprite(Texture.EMPTY);
+        sprite.anchor.set(0.5, 0.72);
         this.characterContainer.addChild(sprite);
-        this.remotePlayerSprites.set(playerId, sprite);
+        visual = {
+          sprite,
+          animator: new CharacterAnimator(),
+          textures: null,
+          appearanceHash: '',
+          loading: false,
+        };
+        this.remotePlayerSprites.set(playerId, visual);
       }
 
-      sprite.position.set(sample.posX, sample.posY);
-      if (sample.velX !== 0 || sample.velY !== 0) {
-        sprite.rotation = Math.atan2(sample.velY, sample.velX) + Math.PI / 2;
+      if (typeof document !== 'undefined' && visual.appearanceHash !== hash && !visual.loading) {
+        visual.loading = true;
+        visual.appearanceHash = hash;
+        const targetVisual = visual;
+        void CharacterSpriteBuilder.getTextureSet(appearance)
+          .then((textures) => {
+            if (this.isDestroyed || targetVisual.appearanceHash !== hash) return;
+            targetVisual.textures = textures;
+            targetVisual.loading = false;
+          })
+          .catch(() => {
+            targetVisual.loading = false;
+          });
+      }
+
+      visual.sprite.position.set(sample.posX, sample.posY);
+      const speed = Math.hypot(sample.velX, sample.velY);
+      const isSprinting = speed > this.baseSpeed * 1.3;
+      visual.animator.update(dt, sample.velX, sample.velY, isSprinting);
+      if (visual.textures) {
+        const frames =
+          visual.textures[visual.animator.state]?.[visual.animator.directionRowIndex];
+        if (frames && frames.length > 0) {
+          visual.sprite.texture = frames[visual.animator.frameIndex % frames.length];
+        }
       }
     }
   }
@@ -600,8 +690,8 @@ export class World {
     this.playerX = targetX;
     this.playerY = targetY;
     this.predictionController.resetPosition(targetX, targetY);
-    if (this.characterBox) {
-      this.characterBox.position.set(this.playerX, this.playerY);
+    if (this.characterSprite) {
+      this.characterSprite.position.set(this.playerX, this.playerY);
     }
 
     // Sync to zustand game store
@@ -871,6 +961,10 @@ export class World {
     if (this.storeUnsubscribe) {
       this.storeUnsubscribe();
       this.storeUnsubscribe = null;
+    }
+    if (this.appearanceUnsubscribe) {
+      this.appearanceUnsubscribe();
+      this.appearanceUnsubscribe = null;
     }
     this.clearPlacementPreview();
     this.remotePlayerSprites.clear();
