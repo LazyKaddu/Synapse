@@ -285,11 +285,11 @@ fn test_collision_blocks_all_four_tiles_of_2x2_well() {
     }
 
     let (wx, wy) = well_pos.expect("Expected to find a Well prop in a village");
-    let well_tiles = [(wx, wy - 1), (wx + 1, wy - 1), (wx, wy), (wx + 1, wy)];
+    let well_offsets = [(0.0, 0.0), (0.8, 0.0), (0.0, 0.8), (0.8, 0.8)];
 
-    for (tx, ty) in well_tiles {
-        let cx = (tx as f64) * engine.tile_size + 32.0;
-        let cy = (ty as f64) * engine.tile_size + 32.0;
+    for (dx, dy) in well_offsets {
+        let cx = ((wx as f64) + dx) * engine.tile_size;
+        let cy = ((wy as f64) + dy) * engine.tile_size;
         let box_ = AABB {
             min_x: cx - 14.0,
             min_y: cy - 14.0,
@@ -299,22 +299,22 @@ fn test_collision_blocks_all_four_tiles_of_2x2_well() {
         let hit = engine.check_collision(&box_);
         assert!(
             hit.is_some(),
-            "Expected collision on 2x2 well tile ({}, {})",
-            tx,
-            ty
+            "Expected collision on 2x2 well offset ({}, {})",
+            dx,
+            dy
         );
         assert_eq!(
             hit.unwrap().collider_type,
             ColliderType::PropWell,
-            "Expected PropWell collider on tile ({}, {})",
-            tx,
-            ty
+            "Expected PropWell collider on offset ({}, {})",
+            dx,
+            dy
         );
     }
 
-    // Verify movement from just outside the top-right well tile (wx + 1, wy - 1) is blocked
-    let start_x = ((wx + 2) as f64) * engine.tile_size + 14.0 + 2.0;
-    let start_y = ((wy - 1) as f64) * engine.tile_size + 32.0;
+    // Verify movement from just outside the right edge of centered 2x2 well ((wx + 1.5) * tile_size - 8) is blocked
+    let start_x = ((wx as f64) + 1.5) * engine.tile_size + 10.0;
+    let start_y = ((wy as f64) + 0.5) * engine.tile_size;
     let res = engine.resolve_movement(start_x, start_y, -1.0, 0.0, 240.0, 0.1, 14.0, 14.0);
     assert!(
         res.x_blocked,

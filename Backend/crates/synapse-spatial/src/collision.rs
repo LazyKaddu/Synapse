@@ -74,8 +74,8 @@ impl CollisionEngine {
 
         let mut colliders = Vec::new();
 
-        for tx in (min_tx - 1)..=max_tx {
-            for ty in min_ty..=(max_ty + 1) {
+        for tx in (min_tx - 2)..=(max_tx + 1) {
+            for ty in (min_ty - 2)..=(max_ty + 1) {
                 let in_bounds = tx >= min_tx && ty <= max_ty;
                 let tile_origin_x = (tx as f64) * self.tile_size;
                 let tile_origin_y = (ty as f64) * self.tile_size;
@@ -148,10 +148,10 @@ impl CollisionEngine {
                                             tx,
                                             ty,
                                             aabb: AABB {
-                                                min_x: tile_origin_x + 8.0,
-                                                min_y: tile_origin_y - self.tile_size + 8.0,
-                                                max_x: tile_origin_x + self.tile_size * 2.0 - 8.0,
-                                                max_y: tile_origin_y + self.tile_size - 8.0,
+                                                min_x: tile_origin_x - self.tile_size * 0.5 + 8.0,
+                                                min_y: tile_origin_y - self.tile_size * 0.5 + 8.0,
+                                                max_x: tile_origin_x + self.tile_size * 1.5 - 8.0,
+                                                max_y: tile_origin_y + self.tile_size * 1.5 - 8.0,
                                             },
                                         });
                                         continue;
