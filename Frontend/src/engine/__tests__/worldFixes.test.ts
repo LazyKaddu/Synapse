@@ -36,8 +36,8 @@ describe('worldFixes: placement & collision invariants', () => {
         const house = village?.tileInfo?.house;
         if (village && village.isInside && house && !seenHouses.has(house.id)) {
           seenHouses.add(house.id);
-          for (let hx = house.x; hx < house.x + house.width; hx++) {
-            for (let hy = house.y; hy < house.y + house.height; hy++) {
+          for (let hx: number = house.x; hx < house.x + house.width; hx++) {
+            for (let hy: number = house.y; hy < house.y + house.height; hy++) {
               const tile = noise.getVillageAt(hx, hy);
               assert.equal(
                 tile?.isInside,
@@ -94,15 +94,16 @@ describe('worldFixes: placement & collision invariants', () => {
     }
 
     assert.ok(wellPos, 'Should find a village well/fountain');
-    const offsets = [
+    // Centered 2x2 well/fountain spans [tx-0.5 .. tx+1.5] x [ty-0.5 .. ty+1.5]
+    const samplePoints = [
       [0, 0],
-      [1, 0],
-      [0, -1],
-      [1, -1],
+      [0.8, 0],
+      [0, 0.8],
+      [0.8, 0.8],
     ];
-    for (const [dx, dy] of offsets) {
-      const cx = (wellPos.tx + dx) * RENDER_TILE_SIZE + 32;
-      const cy = (wellPos.ty + dy) * RENDER_TILE_SIZE + 32;
+    for (const [dx, dy] of samplePoints) {
+      const cx = (wellPos.tx + dx) * RENDER_TILE_SIZE;
+      const cy = (wellPos.ty + dy) * RENDER_TILE_SIZE;
       const hit = collision.checkCollision({
         minX: cx - 10,
         minY: cy - 10,

@@ -96,13 +96,13 @@ export function collectStackedObjectsInBounds(
         if (info.prop) {
           const propType = info.prop.type;
           if (propType === 'well') {
-            // 2x2 Plaza Fountain (col 0..1, row 10..11) or Town Well (col 2..3, row 10..11)
+            // 2x2 Plaza Fountain (col 0..1, row 10..11) or Town Well (col 2..3, row 10..11), centered on (tx, ty)
             const baseCol = village.cellId % 2 === 0 ? 0 : 2;
             const baseRow = 10;
             for (let dy = 0; dy < 2; dy++) {
               for (let dx = 0; dx < 2; dx++) {
-                const worldX = (tx + dx) * tileSize;
-                const worldY = (ty + dy - 1) * tileSize;
+                const worldX = (tx + dx - 0.5) * tileSize;
+                const worldY = (ty + dy - 0.5) * tileSize;
                 descriptors.push({
                   key: `well:${tx},${ty}:${dx},${dy}`,
                   layer: 'below',
@@ -153,10 +153,10 @@ export function collectStackedObjectsInBounds(
             zIndex: Math.floor(worldY),
           });
         } else if (maturity === 'small') {
-          // 2x2 at plants (5, 0): row 1 trunk -> below, row 0 canopy -> above
+          // 2x2 at plants (5, 0): row 1 trunk -> below, row 0 canopy -> above, horizontally centered on tx
           for (let ly = 0; ly < 2; ly++) {
             for (let lx = 0; lx < 2; lx++) {
-              const worldX = (tx + lx) * tileSize;
+              const worldX = (tx + lx - 0.5) * tileSize;
               const worldY = (ty + ly - 1) * tileSize;
               descriptors.push({
                 key: `tree:${tx},${ty}:${lx},${ly}`,
@@ -171,10 +171,10 @@ export function collectStackedObjectsInBounds(
             }
           }
         } else if (maturity === 'medium') {
-          // 2x3 at plants (3, 0): row 2 trunk -> below, rows 0..1 canopy -> above
+          // 2x3 at plants (3, 0): row 2 trunk -> below, rows 0..1 canopy -> above, horizontally centered on tx
           for (let ly = 0; ly < 3; ly++) {
             for (let lx = 0; lx < 2; lx++) {
-              const worldX = (tx + lx) * tileSize;
+              const worldX = (tx + lx - 0.5) * tileSize;
               const worldY = (ty + ly - 2) * tileSize;
               descriptors.push({
                 key: `tree:${tx},${ty}:${lx},${ly}`,

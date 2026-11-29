@@ -87,8 +87,8 @@ export class CollisionEngine {
 
     const colliders: WorldCollider[] = [];
 
-    for (let tx = minTx - 1; tx <= maxTx; tx++) {
-      for (let ty = minTy; ty <= maxTy + 1; ty++) {
+    for (let tx = minTx - 2; tx <= maxTx + 1; tx++) {
+      for (let ty = minTy - 2; ty <= maxTy + 1; ty++) {
         const inCoreArea = tx >= minTx && tx <= maxTx && ty >= minTy && ty <= maxTy;
         const tileOriginX = tx * this.tileSize;
         const tileOriginY = ty * this.tileSize;
@@ -159,10 +159,10 @@ export class CollisionEngine {
                 tx,
                 ty,
                 aabb: {
-                  minX: tileOriginX + 8,
-                  minY: tileOriginY - this.tileSize + 8,
-                  maxX: tileOriginX + this.tileSize * 2 - 8,
-                  maxY: tileOriginY + this.tileSize - 8,
+                  minX: tileOriginX - this.tileSize * 0.5 + 8,
+                  minY: tileOriginY - this.tileSize * 0.5 + 8,
+                  maxX: tileOriginX + this.tileSize * 1.5 - 8,
+                  maxY: tileOriginY + this.tileSize * 1.5 - 8,
                 },
               });
               continue;
