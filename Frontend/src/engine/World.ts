@@ -6,6 +6,7 @@
 
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { TilesetManager } from './tileset/tileset.ts';
+import { UnifiedAtlasManager } from './tileset/unifiedAtlas.ts';
 import { AssetLibraryLoader, EMPTY_ASSET_ID } from './prefab/assetRegistry.ts';
 import {
   PrefabCodec,
@@ -17,6 +18,10 @@ import { getTileAt, RENDER_TILE_SIZE, RENDER_SCALE, type WorldTile } from './pro
 import { WorldNoise, getNoiseVisualTile } from './procedural/worldNoise.ts';
 import { calculateTileBounds, type TileBounds } from './culling/looseCulling.ts';
 import { SpritePool, type CullingTelemetry } from './culling/spritePool.ts';
+import {
+  collectStackedObjectsInBounds,
+  type StackedSpriteDescriptor,
+} from './culling/worldStacking.ts';
 import { CollisionEngine, type WorldCollider, type AABB } from './collision/index.ts';
 import { PredictionController } from './net/PredictionController.ts';
 import { RemotePlayerInterpolator } from './net/RemotePlayerInterpolator.ts';
@@ -42,8 +47,15 @@ export class World {
   public readonly debugOverlayContainer: Container;
 
   private readonly tilesetManager: TilesetManager;
+  private readonly unifiedAtlas: UnifiedAtlasManager;
   private readonly assetLibrary: AssetLibraryLoader;
   private readonly spritePool: SpritePool<Sprite>;
+  private readonly stackedBelowActive = new Map<string, Sprite>();
+  private readonly stackedBelowFree: Sprite[] = [];
+  private readonly stackedAboveActive = new Map<string, Sprite>();
+  private readonly stackedAboveFree: Sprite[] = [];
+  private readonly desiredBelowKeys = new Set<string>();
+  private readonly desiredAboveKeys = new Set<string>();
 
   // Character controller state
   public playerX = 0;
@@ -68,7 +80,7 @@ export class World {
   private bufferMargin: number;
   private viewportWidth: number;
   private viewportHeight: number;
-  private showNoiseColors = true;
+  private showNoiseColors = false;
   private zoomLevel = 1.0;
   private worldNoise: WorldNoise;
   private lastInspectedTile: { tx: number; ty: number } | null = null;
@@ -131,8 +143,9 @@ export class World {
     this.debugOverlayContainer.zIndex = 50000;
     this.worldContainer.addChild(this.debugOverlayContainer);
 
-    // Tileset manager & prefab asset library
+    // Tileset manager, unified atlas & prefab asset library
     this.tilesetManager = new TilesetManager();
+    this.unifiedAtlas = new UnifiedAtlasManager();
     this.assetLibrary = new AssetLibraryLoader();
 
     // Sprite pool with zero net allocations during movement
@@ -142,7 +155,7 @@ export class World {
         this.tileContainer.addChild(sprite);
         return sprite;
       },
-      onActivate: (sprite: Sprite, tx: number, ty: number, tile: WorldTile) => {
+      onActivate: (sprite: Sprite, tx: number, ty: number, _tile: WorldTile) => {
         if (this.showNoiseColors) {
           const visual = getNoiseVisualTile(this.worldNoise, tx, ty);
           sprite.texture = Texture.WHITE;
@@ -150,7 +163,7 @@ export class World {
           sprite.height = RENDER_TILE_SIZE - 1;
           sprite.tint = visual.color;
         } else {
-          sprite.texture = this.tilesetManager.getTexture(tile.col, tile.row);
+          sprite.texture = this.unifiedAtlas.getGroundTexture(this.worldNoise, tx, ty);
           sprite.scale.set(RENDER_SCALE);
           sprite.tint = 0xffffff;
         }
@@ -215,6 +228,7 @@ export class World {
       }
       if (seedChanged || noiseColorsChanged || zoomChanged) {
         this.spritePool.clear();
+        this.clearStackedPools();
       }
       if (
         (seedChanged || overlayChanged || noiseColorsChanged || zoomChanged) &&
@@ -251,6 +265,7 @@ export class World {
   public async init(tilesetPath?: string): Promise<void> {
     await Promise.all([
       this.tilesetManager.load(tilesetPath),
+      this.unifiedAtlas.load(),
       this.assetLibrary.load(),
     ]);
     if (this.isDestroyed) return;
@@ -630,6 +645,9 @@ export class World {
     // Update sprite pool
     this.spritePool.update(bounds, (tx, ty) => getTileAt(tx, ty, this.seed));
 
+    // Update stacked world objects (houses, props, trees, tufts)
+    this.updateStackedObjects(bounds);
+
     // Update active player tile noise telemetry
     const playerTileX = Math.floor(this.playerX / RENDER_TILE_SIZE);
     const playerTileY = Math.floor(this.playerY / RENDER_TILE_SIZE);
@@ -687,6 +705,77 @@ export class World {
 
     // Update debug overlay
     this.renderDebugOverlay(bounds);
+  }
+
+  private getStackedTexture(desc: StackedSpriteDescriptor): Texture {
+    if (desc.sheet === 'plants') {
+      return this.unifiedAtlas.getPlantTile(desc.col, desc.row);
+    }
+    if (desc.sheet === 'structures') {
+      return this.unifiedAtlas.getStructureTile(desc.col, desc.row);
+    }
+    return this.unifiedAtlas.getPropTile(desc.col, desc.row);
+  }
+
+  private recycleLayerMap(
+    active: Map<string, Sprite>,
+    free: Sprite[],
+    desiredKeys?: Set<string>
+  ): void {
+    for (const [key, sprite] of active.entries()) {
+      if (!desiredKeys || !desiredKeys.has(key)) {
+        sprite.visible = false;
+        active.delete(key);
+        free.push(sprite);
+      }
+    }
+  }
+
+  private clearStackedPools(): void {
+    this.recycleLayerMap(this.stackedBelowActive, this.stackedBelowFree);
+    this.recycleLayerMap(this.stackedAboveActive, this.stackedAboveFree);
+  }
+
+  private updateStackedObjects(bounds: TileBounds): void {
+    if (this.showNoiseColors) {
+      this.clearStackedPools();
+      return;
+    }
+
+    const descriptors = collectStackedObjectsInBounds(this.worldNoise, bounds, RENDER_TILE_SIZE);
+    this.desiredBelowKeys.clear();
+    this.desiredAboveKeys.clear();
+
+    for (const desc of descriptors) {
+      if (desc.layer === 'below') {
+        this.desiredBelowKeys.add(desc.key);
+      } else {
+        this.desiredAboveKeys.add(desc.key);
+      }
+    }
+
+    this.recycleLayerMap(this.stackedBelowActive, this.stackedBelowFree, this.desiredBelowKeys);
+    this.recycleLayerMap(this.stackedAboveActive, this.stackedAboveFree, this.desiredAboveKeys);
+
+    for (const desc of descriptors) {
+      const isBelow = desc.layer === 'below';
+      const active = isBelow ? this.stackedBelowActive : this.stackedAboveActive;
+      if (active.has(desc.key)) continue;
+
+      const free = isBelow ? this.stackedBelowFree : this.stackedAboveFree;
+      const container = isBelow ? this.prefabBelowContainer : this.prefabAboveContainer;
+      let sprite = free.pop();
+      if (!sprite) {
+        sprite = new Sprite();
+        container.addChild(sprite);
+      }
+      sprite.texture = this.getStackedTexture(desc);
+      sprite.scale.set(RENDER_SCALE);
+      sprite.position.set(desc.worldX, desc.worldY);
+      sprite.zIndex = desc.zIndex;
+      sprite.visible = true;
+      active.set(desc.key, sprite);
+    }
   }
 
   private renderDebugOverlay(bounds: TileBounds): void {
@@ -787,7 +876,9 @@ export class World {
     this.remotePlayerSprites.clear();
     this.remoteInterpolator.clear();
     this.spritePool.clear();
+    this.clearStackedPools();
     this.tilesetManager.destroy();
+    this.unifiedAtlas.destroy();
     this.assetLibrary.destroy();
     this.worldContainer.destroy({ children: true });
   }
