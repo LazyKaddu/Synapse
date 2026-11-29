@@ -180,4 +180,19 @@ pub enum SocialMessage {
         target_id: String,
         messages: Vec<ChatMessageDto>,
     },
+
+    // Character customization & action sync
+    CharacterAppearanceUpdate {
+        appearance: serde_json::Value,
+    },
+
+    CharacterAppearanceSync {
+        character_id: i64,
+        appearance: serde_json::Value,
+    },
+
+    CharacterActionBroadcast {
+        character_id: i64,
+        action_id: u32,
+    },
 }

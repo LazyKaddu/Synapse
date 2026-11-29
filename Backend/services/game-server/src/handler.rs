@@ -283,6 +283,25 @@ async fn handle_socket(
                                     }
                                 }
                             }
+                            SocialMessage::CharacterAppearanceUpdate { appearance } => {
+                                let sync_msg = SocialMessage::CharacterAppearanceSync {
+                                    character_id,
+                                    appearance: appearance.clone(),
+                                };
+                                if let Ok(sync_json) = serde_json::to_string(&sync_msg) {
+                                    if let Some(session) = state_clone.grid.sessions.get(&character_id) {
+                                        let chunk = session.current_chunk;
+                                        let subscribers = state_clone.grid.get_chunk_subscribers(chunk);
+                                        for sub_id in subscribers {
+                                            if sub_id != character_id {
+                                                if let Some(sub_session) = state_clone.grid.sessions.get(&sub_id) {
+                                                    sub_session.send(OutgoingMessage::Text(sync_json.clone()));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             _ => {
                                 let user_id = character_id.to_string();
                                 if let Err(err) = state_clone

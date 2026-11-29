@@ -70,6 +70,10 @@ async fn main() -> anyhow::Result<()> {
             post(routes::characters::create_character_handler),
         )
         .route(
+            "/api/v1/characters/:id/appearance",
+            axum::routing::put(routes::characters::update_character_appearance_handler),
+        )
+        .route(
             "/api/v1/prefabs",
             get(routes::prefabs::list_prefabs_handler).post(routes::prefabs::create_prefab_handler),
         )

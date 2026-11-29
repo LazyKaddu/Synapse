@@ -19,6 +19,13 @@ pub trait CharacterRepository: Send + Sync {
         pos_x: f32,
         pos_y: f32,
     ) -> Result<()>;
+    async fn update_appearance(
+        &self,
+        character_id: i64,
+        account_id: i64,
+        shard_id: i32,
+        appearance: &serde_json::Value,
+    ) -> Result<Option<Character>>;
 }
 
 pub struct PgCharacterRepository {
@@ -39,7 +46,7 @@ impl CharacterRepository for PgCharacterRepository {
             .resolve_pool(QueryIntent::Read(ReadConsistency::Session), None)
             .await?;
         let character = sqlx::query_as::<_, Character>(
-            "SELECT id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, last_saved_at FROM characters WHERE id = $1 AND shard_id = $2"
+            "SELECT id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at FROM characters WHERE id = $1 AND shard_id = $2"
         )
         .bind(id)
         .bind(shard_id)
@@ -56,7 +63,7 @@ impl CharacterRepository for PgCharacterRepository {
             .resolve_pool(QueryIntent::Read(ReadConsistency::Session), Some(account_id))
             .await?;
         let characters = sqlx::query_as::<_, Character>(
-            "SELECT id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, last_saved_at FROM characters WHERE account_id = $1 AND shard_id = $2"
+            "SELECT id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at FROM characters WHERE account_id = $1 AND shard_id = $2"
         )
         .bind(account_id)
         .bind(shard_id)
@@ -79,9 +86,9 @@ impl CharacterRepository for PgCharacterRepository {
             .await?;
         let character = sqlx::query_as::<_, Character>(
             r#"
-            INSERT INTO characters (account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, last_saved_at)
-            VALUES ($1, $2, $3, 0, 0, 0.0, 0.0, NOW())
-            RETURNING id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, last_saved_at
+            INSERT INTO characters (account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at)
+            VALUES ($1, $2, $3, 0, 0, 0.0, 0.0, '{}'::jsonb, NOW())
+            RETURNING id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at
             "#
         )
         .bind(account_id)
@@ -124,5 +131,36 @@ impl CharacterRepository for PgCharacterRepository {
         .map_err(|e| SynapseError::Database(e.to_string()))?;
 
         Ok(())
+    }
+
+    async fn update_appearance(
+        &self,
+        character_id: i64,
+        account_id: i64,
+        shard_id: i32,
+        appearance: &serde_json::Value,
+    ) -> Result<Option<Character>> {
+        let pool = self
+            .router
+            .resolve_pool(QueryIntent::Write, Some(account_id))
+            .await?;
+        let character = sqlx::query_as::<_, Character>(
+            r#"
+            UPDATE characters
+            SET appearance = $1, last_saved_at = NOW()
+            WHERE id = $2 AND account_id = $3 AND shard_id = $4
+            RETURNING id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at
+            "#,
+        )
+        .bind(appearance)
+        .bind(character_id)
+        .bind(account_id)
+        .bind(shard_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| SynapseError::Database(e.to_string()))?;
+
+        self.router.complete_write(account_id).await;
+        Ok(character)
     }
 }
