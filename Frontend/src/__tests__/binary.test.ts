@@ -166,6 +166,33 @@ describe('Binary Protocol Wire Format', () => {
       });
     });
 
+    it('decodes 27-byte SERVER_NPC_MOVEMENT packet', () => {
+      const buf = new ArrayBuffer(27);
+      const view = new DataView(buf);
+      view.setUint8(0, BinaryOpCode.SERVER_NPC_MOVEMENT);
+      view.setUint32(1, 0x80000005, true);
+      view.setUint8(5, 5); // dolphin
+      view.setUint8(6, 1); // wave/action flag
+      view.setFloat32(7, 320.5, true);
+      view.setFloat32(11, -128.25, true);
+      view.setFloat32(15, 60.0, true);
+      view.setFloat32(19, -30.0, true);
+      view.setUint32(23, 4200, true);
+
+      const decoded = decodeServerBinaryPacket(buf);
+      assert.deepStrictEqual(decoded, {
+        kind: 'npc_movement',
+        entityId: 0x80000005,
+        entityType: 5,
+        stateFlags: 1,
+        posX: 320.5,
+        posY: -128.25,
+        velX: 60.0,
+        velY: -30.0,
+        serverTick: 4200,
+      });
+    });
+
     it('returns null for empty buffer or unknown opcode', () => {
       assert.strictEqual(decodeServerBinaryPacket(new ArrayBuffer(0)), null);
       const unknown = new ArrayBuffer(10);

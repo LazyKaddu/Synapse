@@ -132,6 +132,29 @@ export function decodeServerBinaryPacket(buffer: ArrayBuffer): ServerBinaryPacke
       };
     }
 
+    case BinaryOpCode.SERVER_NPC_MOVEMENT: {
+      if (buffer.byteLength < 27) return null;
+      const entityId = view.getUint32(1, true);
+      const entityType = view.getUint8(5);
+      const stateFlags = view.getUint8(6);
+      const posX = view.getFloat32(7, true);
+      const posY = view.getFloat32(11, true);
+      const velX = view.getFloat32(15, true);
+      const velY = view.getFloat32(19, true);
+      const serverTick = view.getUint32(23, true);
+      return {
+        kind: 'npc_movement',
+        entityId,
+        entityType,
+        stateFlags,
+        posX,
+        posY,
+        velX,
+        velY,
+        serverTick,
+      };
+    }
+
     default:
       return null;
   }
