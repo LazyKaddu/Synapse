@@ -9,6 +9,7 @@ pub const OPCODE_SERVER_NEIGHBOR_MOVEMENT: u8 = 0x10;
 pub const OPCODE_SERVER_ENTITY_SPAWN: u8 = 0x11;
 pub const OPCODE_SERVER_ENTITY_DESPAWN: u8 = 0x12;
 pub const OPCODE_SERVER_PLAYER_STATE_ACK: u8 = 0x13;
+pub const OPCODE_SERVER_NPC_MOVEMENT: u8 = 0x14;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientBinaryPacket {
@@ -50,6 +51,17 @@ pub enum ServerBinaryPacket {
     /// OpCode 0x13: 25 Bytes [OpCode (u8)] [Last_Processed_Seq (u32 LE)] [Pos_X (f32 LE)] [Pos_Y (f32 LE)] [Vel_X (f32 LE)] [Vel_Y (f32 LE)] [Server_Tick (u32 LE)]
     PlayerStateAck {
         last_processed_seq: u32,
+        pos_x: f32,
+        pos_y: f32,
+        vel_x: f32,
+        vel_y: f32,
+        server_tick: u32,
+    },
+    /// OpCode 0x14: 27 Bytes [OpCode (u8)] [Entity_ID (u32 LE)] [Entity_Type (u8)] [State_Flags (u8)] [Pos_X (f32 LE)] [Pos_Y (f32 LE)] [Vel_X (f32 LE)] [Vel_Y (f32 LE)] [Server_Tick (u32 LE)]
+    NpcMovement {
+        entity_id: u32,
+        entity_type: u8,
+        state_flags: u8,
         pos_x: f32,
         pos_y: f32,
         vel_x: f32,
@@ -212,6 +224,28 @@ impl ServerBinaryPacket {
                 buf.put_u32_le(server_tick);
                 buf.freeze()
             }
+            ServerBinaryPacket::NpcMovement {
+                entity_id,
+                entity_type,
+                state_flags,
+                pos_x,
+                pos_y,
+                vel_x,
+                vel_y,
+                server_tick,
+            } => {
+                let mut buf = BytesMut::with_capacity(27);
+                buf.put_u8(OPCODE_SERVER_NPC_MOVEMENT);
+                buf.put_u32_le(entity_id);
+                buf.put_u8(entity_type);
+                buf.put_u8(state_flags);
+                buf.put_f32_le(pos_x);
+                buf.put_f32_le(pos_y);
+                buf.put_f32_le(vel_x);
+                buf.put_f32_le(vel_y);
+                buf.put_u32_le(server_tick);
+                buf.freeze()
+            }
         }
     }
 
@@ -291,6 +325,32 @@ impl ServerBinaryPacket {
                 let server_tick = src.get_u32_le();
                 Ok(ServerBinaryPacket::PlayerStateAck {
                     last_processed_seq,
+                    pos_x,
+                    pos_y,
+                    vel_x,
+                    vel_y,
+                    server_tick,
+                })
+            }
+            OPCODE_SERVER_NPC_MOVEMENT => {
+                if src.remaining() < 26 {
+                    return Err(SynapseError::Protocol(format!(
+                        "Invalid npc movement payload length: expected 26 bytes, got {}",
+                        src.remaining()
+                    )));
+                }
+                let entity_id = src.get_u32_le();
+                let entity_type = src.get_u8();
+                let state_flags = src.get_u8();
+                let pos_x = src.get_f32_le();
+                let pos_y = src.get_f32_le();
+                let vel_x = src.get_f32_le();
+                let vel_y = src.get_f32_le();
+                let server_tick = src.get_u32_le();
+                Ok(ServerBinaryPacket::NpcMovement {
+                    entity_id,
+                    entity_type,
+                    state_flags,
                     pos_x,
                     pos_y,
                     vel_x,

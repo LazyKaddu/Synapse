@@ -234,6 +234,13 @@ async fn handle_socket(
                             }
                             ClientBinaryPacket::Action { action_id } => {
                                 tracing::debug!(character_id, action_id, "Action executed");
+                                if action_id == 1 || action_id == 2 {
+                                    if let Some(session) = state_clone.grid.sessions.get(&character_id) {
+                                        if let Ok(mut triggers) = state_clone.grid.npc_wave_triggers.lock() {
+                                            triggers.push(session.position);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

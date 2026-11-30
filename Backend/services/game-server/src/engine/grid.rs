@@ -21,6 +21,8 @@ pub struct SpatialGrid {
     pub chunk_subscribers: Arc<DashMap<ChunkCoord, HashSet<i64>>>,
     // Lightweight cache of players hosted on remote pods for AudioCuller
     pub remote_players: Arc<DashMap<i64, RemotePlayerState>>,
+    // Queued player positions where an interact/wave action should trigger nearby Villager wave-backs
+    pub npc_wave_triggers: std::sync::Mutex<Vec<WorldPos>>,
 }
 
 impl Default for SpatialGrid {
@@ -36,6 +38,7 @@ impl SpatialGrid {
             chunk_players: Arc::new(DashMap::new()),
             chunk_subscribers: Arc::new(DashMap::new()),
             remote_players: Arc::new(DashMap::new()),
+            npc_wave_triggers: std::sync::Mutex::new(Vec::new()),
         }
     }
 

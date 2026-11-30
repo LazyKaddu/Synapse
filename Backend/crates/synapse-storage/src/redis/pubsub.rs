@@ -42,6 +42,25 @@ pub enum SpatialPubSubEvent {
         chunk_y: i32,
         payload_json: String,
     },
+    NpcMovement {
+        origin_pod_id: String,
+        entity_id: u32,
+        entity_type: u8,
+        state_flags: u8,
+        chunk_x: i32,
+        chunk_y: i32,
+        pos_x: f32,
+        pos_y: f32,
+        vel_x: f32,
+        vel_y: f32,
+        server_tick: u32,
+    },
+    NpcDespawn {
+        origin_pod_id: String,
+        entity_id: u32,
+        chunk_x: i32,
+        chunk_y: i32,
+    },
 }
 
 impl SpatialPubSubEvent {
@@ -49,6 +68,8 @@ impl SpatialPubSubEvent {
         match self {
             SpatialPubSubEvent::NeighborMovement { origin_pod_id, .. } => origin_pod_id,
             SpatialPubSubEvent::ProximityChat { origin_pod_id, .. } => origin_pod_id,
+            SpatialPubSubEvent::NpcMovement { origin_pod_id, .. } => origin_pod_id,
+            SpatialPubSubEvent::NpcDespawn { origin_pod_id, .. } => origin_pod_id,
         }
     }
 }

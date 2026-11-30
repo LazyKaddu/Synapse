@@ -30,6 +30,7 @@ import { gameSocket } from '../network/socket.ts';
 import { useGameStore } from '../store/gameStore.ts';
 import { useCharacterAppearanceStore } from '../store/characterAppearanceStore.ts';
 import { CharacterAnimator } from './character/CharacterAnimator.ts';
+import { NpcSpriteManager } from './character/NpcSpriteManager.ts';
 import {
   CharacterSpriteBuilder,
   type CharacterTextureSet,
@@ -93,6 +94,7 @@ export class World {
   public readonly predictionController: PredictionController;
   public readonly remoteInterpolator: RemotePlayerInterpolator;
   private readonly remotePlayerSprites = new Map<number, RemotePlayerVisual>();
+  private readonly npcSpriteManager: NpcSpriteManager;
 
   // Configuration and dimensions
   private seed: number;
@@ -239,6 +241,7 @@ export class World {
 
       if (seedChanged) {
         this.worldNoise = new WorldNoise(this.seed);
+        this.npcSpriteManager.setWorldNoise(this.worldNoise);
         this.collisionEngine = new CollisionEngine(this.worldNoise);
         this.predictionController.setCollisionEngine(this.collisionEngine);
         const safe = this.collisionEngine.findSafeSpawn(
@@ -283,6 +286,11 @@ export class World {
       sprintSpeed: this.sprintSpeed,
     });
     this.remoteInterpolator = new RemotePlayerInterpolator();
+    this.npcSpriteManager = new NpcSpriteManager(
+      this.characterContainer,
+      this.prefabAboveContainer,
+      this.worldNoise
+    );
   }
 
   /**
@@ -474,13 +482,21 @@ export class World {
     if (e.code === 'KeyE' && !e.repeat) {
       this.characterAnimator.triggerAction('interact');
       this.syncCharacterSpriteFrame();
-      if (gameSocket.isConnected) gameSocket.sendAction(1);
+      if (gameSocket.isConnected) {
+        gameSocket.sendAction(1);
+      } else {
+        this.npcSpriteManager.triggerNearbyVillagerWave(this.playerX, this.playerY);
+      }
       return;
     }
     if ((e.code === 'KeyG' || e.code === 'Digit1') && !e.repeat) {
       this.characterAnimator.triggerAction('wave');
       this.syncCharacterSpriteFrame();
-      if (gameSocket.isConnected) gameSocket.sendAction(2);
+      if (gameSocket.isConnected) {
+        gameSocket.sendAction(2);
+      } else {
+        this.npcSpriteManager.triggerNearbyVillagerWave(this.playerX, this.playerY);
+      }
       return;
     }
     if (e.code === 'KeyP' && !e.repeat) {
@@ -504,6 +520,12 @@ export class World {
 
     this.processMovement(deltaSeconds);
     this.updateRemotePlayers(deltaSeconds);
+    this.npcSpriteManager.update(
+      deltaSeconds,
+      this.playerX,
+      this.playerY,
+      gameSocket.isConnected
+    );
     this.updateCameraAndCulling();
   }
 
@@ -596,6 +618,20 @@ export class World {
           visual.sprite.destroy();
           this.remotePlayerSprites.delete(packet.entityId);
         }
+        this.npcSpriteManager.removeEntity(packet.entityId);
+        break;
+      }
+
+      case 'npc_movement': {
+        this.npcSpriteManager.pushServerSnapshot(
+          packet.entityId,
+          packet.entityType,
+          packet.stateFlags,
+          packet.posX,
+          packet.posY,
+          packet.velX,
+          packet.velY
+        );
         break;
       }
     }
@@ -967,6 +1003,7 @@ export class World {
       this.appearanceUnsubscribe = null;
     }
     this.clearPlacementPreview();
+    this.npcSpriteManager.clearAll();
     this.remotePlayerSprites.clear();
     this.remoteInterpolator.clear();
     this.spritePool.clear();

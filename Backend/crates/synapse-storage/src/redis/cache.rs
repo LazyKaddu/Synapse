@@ -136,4 +136,63 @@ impl RedisStateCache {
 
         Ok(count <= max_attempts)
     }
+
+    /// Returns unique `(chunk_x, chunk_y)` pairs for active players stored in Redis.
+    pub async fn get_active_player_chunks(&self, shard_id: i32) -> Result<Vec<(i32, i32)>> {
+        let mut conn = self.conn.clone();
+        let pattern = format!("player:{}:*", shard_id);
+        let keys: Vec<String> = redis::cmd("KEYS")
+            .arg(&pattern)
+            .query_async(&mut conn)
+            .await
+            .map_err(|e| SynapseError::Cache(e.to_string()))?;
+
+        let mut chunks = Vec::new();
+        for key in keys {
+            let vals: (Option<String>, Option<String>) = conn
+                .hget(&key, &["chunk_x", "chunk_y"])
+                .await
+                .map_err(|e| SynapseError::Cache(e.to_string()))?;
+            if let (Some(cx_str), Some(cy_str)) = vals {
+                if let (Ok(cx), Ok(cy)) = (cx_str.parse::<i32>(), cy_str.parse::<i32>()) {
+                    if !chunks.contains(&(cx, cy)) {
+                        chunks.push((cx, cy));
+                    }
+                }
+            }
+        }
+        Ok(chunks)
+    }
+
+    /// Acquires or renews a short-lived pod ownership lease for simulating NPCs in `(cx, cy)`.
+    /// Returns `true` if this `pod_id` owns the chunk lease.
+    pub async fn try_acquire_npc_chunk_lease(
+        &self,
+        shard_id: i32,
+        cx: i32,
+        cy: i32,
+        pod_id: &str,
+        ttl_ms: u64,
+    ) -> Result<bool> {
+        let mut conn = self.conn.clone();
+        let key = format!("npc:lease:{}:{}:{}", shard_id, cx, cy);
+        let script = redis::Script::new(
+            r#"
+            local cur = redis.call('GET', KEYS[1])
+            if not cur or cur == ARGV[1] then
+                redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
+                return 1
+            end
+            return 0
+            "#,
+        );
+        let acquired: i32 = script
+            .key(&key)
+            .arg(pod_id)
+            .arg(ttl_ms)
+            .invoke_async(&mut conn)
+            .await
+            .map_err(|e| SynapseError::Cache(e.to_string()))?;
+        Ok(acquired == 1)
+    }
 }

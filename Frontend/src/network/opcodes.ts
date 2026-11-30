@@ -11,6 +11,7 @@ export const BinaryOpCode = {
   SERVER_ENTITY_SPAWN: 0x11,      // 18 Bytes: [u8 opcode][u32 entity_id][u8 entity_type][f32 pos_x][f32 pos_y][f32 health]
   SERVER_ENTITY_DESPAWN: 0x12,    // 5 Bytes:  [u8 opcode][u32 entity_id]
   SERVER_PLAYER_STATE_ACK: 0x13,  // 25 Bytes: [u8 opcode][u32 last_processed_seq][f32 pos_x][f32 pos_y][f32 vel_x][f32 vel_y][u32 server_tick]
+  SERVER_NPC_MOVEMENT: 0x14,      // 27 Bytes: [u8 opcode][u32 entity_id][u8 entity_type][u8 state_flags][f32 pos_x][f32 pos_y][f32 vel_x][f32 vel_y][u32 server_tick]
 } as const;
 
 export type BinaryOpCode = (typeof BinaryOpCode)[keyof typeof BinaryOpCode];
@@ -51,6 +52,17 @@ export type ServerBinaryPacket =
   | {
       kind: 'player_state_ack';
       lastProcessedSeq: number;
+      posX: number;
+      posY: number;
+      velX: number;
+      velY: number;
+      serverTick: number;
+    }
+  | {
+      kind: 'npc_movement';
+      entityId: number;
+      entityType: number;
+      stateFlags: number;
       posX: number;
       posY: number;
       velX: number;

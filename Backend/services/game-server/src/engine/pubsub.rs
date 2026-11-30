@@ -79,6 +79,53 @@ pub fn handle_spatial_pubsub_payload(local_pod_id: &str, grid: &SpatialGrid, pay
                 }
             }
         }
+        SpatialPubSubEvent::NpcMovement {
+            entity_id,
+            entity_type,
+            state_flags,
+            chunk_x,
+            chunk_y,
+            pos_x,
+            pos_y,
+            vel_x,
+            vel_y,
+            server_tick,
+            ..
+        } => {
+            let chunk = ChunkCoord::new(chunk_x, chunk_y);
+            let packet = ServerBinaryPacket::NpcMovement {
+                entity_id,
+                entity_type,
+                state_flags,
+                pos_x,
+                pos_y,
+                vel_x,
+                vel_y,
+                server_tick,
+            };
+            let bytes = packet.encode();
+            let subscribers = grid.get_chunk_subscribers(chunk);
+            for sub_id in subscribers {
+                if let Some(sub_session) = grid.sessions.get(&sub_id) {
+                    sub_session.send(OutgoingMessage::Binary(bytes.clone()));
+                }
+            }
+        }
+        SpatialPubSubEvent::NpcDespawn {
+            entity_id,
+            chunk_x,
+            chunk_y,
+            ..
+        } => {
+            let chunk = ChunkCoord::new(chunk_x, chunk_y);
+            let bytes = ServerBinaryPacket::EntityDespawn { entity_id }.encode();
+            let subscribers = grid.get_chunk_subscribers(chunk);
+            for sub_id in subscribers {
+                if let Some(sub_session) = grid.sessions.get(&sub_id) {
+                    sub_session.send(OutgoingMessage::Binary(bytes.clone()));
+                }
+            }
+        }
     }
 }
 
