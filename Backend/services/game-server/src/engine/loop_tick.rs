@@ -1,12 +1,14 @@
 use crate::engine::grid::SpatialGrid;
+use crate::engine::npc::NpcManager;
 use crate::engine::pubsub::PubSubContext;
 use crate::engine::session::{OutgoingMessage, QueuedInput, MAX_INPUT_DT_MS};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use synapse_common::AppConfig;
 use synapse_livekit::LiveKitRoomOrchestrator;
 use synapse_protocol::{ServerBinaryPacket, SocialMessage};
-use synapse_spatial::{AudioCuller, CollisionEngine, WorldNoise, WorldPos};
+use synapse_spatial::{AudioCuller, ChunkCoord, CollisionEngine, WorldNoise, WorldPos};
 use synapse_storage::{spatial_topic, RedisStateCache, SpatialPubSubEvent, WarmPlayerState};
 use tokio::time::interval;
 
@@ -202,7 +204,15 @@ pub async fn run_tick_loop(
     let tick_interval = Duration::from_micros(16_667); // 60Hz simulation
     let mut ticker = interval(tick_interval);
 
-    let collision = CollisionEngine::new(WorldNoise::new(config.game_server.world_seed as i32));
+    let world_seed = config.game_server.world_seed as i32;
+    let collision = CollisionEngine::new(WorldNoise::new(world_seed));
+    let mut npc_manager = NpcManager::new(world_seed);
+    let mut owned_npc_chunks: HashSet<ChunkCoord> = HashSet::new();
+    let shard_id = pubsub.as_ref().map(|p| p.shard_id).unwrap_or(1);
+    let pod_id = pubsub
+        .as_ref()
+        .map(|p| p.pod_id.clone())
+        .unwrap_or_else(|| "local-pod".to_string());
     let audio_culler = AudioCuller::new(
         config.game_server.max_voice_tracks,
         config.game_server.voice_hysteresis_max,
@@ -229,7 +239,7 @@ pub async fn run_tick_loop(
         )
         .await;
 
-        // 2. Periodic Warm State Flush to Redis & stale remote player prune (every 60 ticks / 1 second)
+        // 2. Periodic Warm State Flush to Redis, NPC Active-Region Lease Sync, & stale remote prune (every 60 ticks / 1 second)
         if tick_counter.is_multiple_of(60) {
             grid.prune_stale_remote_players(Duration::from_secs(5));
             for item in grid.sessions.iter() {
@@ -250,6 +260,126 @@ pub async fn run_tick_loop(
                         .update_player_state(shard_id, character_id, &warm_state)
                         .await;
                 });
+            }
+
+            // Collect active player chunks from local sessions, remote cache, and Redis
+            let mut candidate_chunks: HashSet<ChunkCoord> = HashSet::new();
+            for item in grid.sessions.iter() {
+                let c = item.value().current_chunk;
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        candidate_chunks.insert(ChunkCoord::new(c.x + dx, c.y + dy));
+                    }
+                }
+            }
+            for item in grid.remote_players.iter() {
+                let c = item.value().chunk;
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        candidate_chunks.insert(ChunkCoord::new(c.x + dx, c.y + dy));
+                    }
+                }
+            }
+            if let Ok(redis_chunks) = cache.get_active_player_chunks(shard_id).await {
+                for (cx, cy) in redis_chunks {
+                    for dy in -1..=1 {
+                        for dx in -1..=1 {
+                            candidate_chunks.insert(ChunkCoord::new(cx + dx, cy + dy));
+                        }
+                    }
+                }
+            }
+
+            owned_npc_chunks.clear();
+            for chunk in candidate_chunks {
+                let owns = cache
+                    .try_acquire_npc_chunk_lease(shard_id, chunk.x, chunk.y, &pod_id, 3000)
+                    .await
+                    .unwrap_or(true);
+                if owns {
+                    owned_npc_chunks.insert(chunk);
+                }
+            }
+
+            let despawned = npc_manager.sync_active_chunks(
+                &owned_npc_chunks,
+                tick_counter,
+                &collision.world_noise,
+                chunk_size,
+                300,
+            );
+            for (chunk, entity_id) in despawned {
+                let bytes = ServerBinaryPacket::EntityDespawn { entity_id }.encode();
+                for sub_id in grid.get_chunk_subscribers(chunk) {
+                    if let Some(sub_session) = grid.sessions.get(&sub_id) {
+                        sub_session.send(OutgoingMessage::Binary(bytes.clone()));
+                    }
+                }
+                if let Some(ctx) = &pubsub {
+                    let ev = SpatialPubSubEvent::NpcDespawn {
+                        origin_pod_id: ctx.pod_id.clone(),
+                        entity_id,
+                        chunk_x: chunk.x,
+                        chunk_y: chunk.y,
+                    };
+                    if let Ok(payload) = serde_json::to_string(&ev) {
+                        let topic = spatial_topic(&ctx.region, ctx.shard_id);
+                        let _ = ctx.publisher.publish(&topic, &payload).await;
+                    }
+                }
+            }
+        }
+
+        // 2b. Simulate active-region NPCs & Villager wave-back reactions
+        if let Ok(mut triggers) = grid.npc_wave_triggers.lock() {
+            for pos in triggers.drain(..) {
+                npc_manager.trigger_nearby_villager_wave(pos, 160.0);
+            }
+        }
+        npc_manager.step(1.0 / 60.0, &collision.world_noise, chunk_size);
+
+        if publish_snapshots {
+            let server_tick = tick_counter as u32;
+            for entry in npc_manager.active_chunks.values() {
+                for npc in &entry.npcs {
+                    let chunk = npc.pos.to_chunk(chunk_size);
+                    let state_flags = if npc.wave_remaining > 0.0 { 1 } else { 0 };
+                    let packet = ServerBinaryPacket::NpcMovement {
+                        entity_id: npc.entity_id,
+                        entity_type: npc.species as u8,
+                        state_flags,
+                        pos_x: npc.pos.x,
+                        pos_y: npc.pos.y,
+                        vel_x: npc.vel.x,
+                        vel_y: npc.vel.y,
+                        server_tick,
+                    };
+                    let bytes = packet.encode();
+                    for sub_id in grid.get_chunk_subscribers(chunk) {
+                        if let Some(sub_session) = grid.sessions.get(&sub_id) {
+                            sub_session.send(OutgoingMessage::Binary(bytes.clone()));
+                        }
+                    }
+                    if let Some(ctx) = &pubsub {
+                        let ev = SpatialPubSubEvent::NpcMovement {
+                            origin_pod_id: ctx.pod_id.clone(),
+                            entity_id: npc.entity_id,
+                            entity_type: npc.species as u8,
+                            state_flags,
+                            chunk_x: chunk.x,
+                            chunk_y: chunk.y,
+                            pos_x: npc.pos.x,
+                            pos_y: npc.pos.y,
+                            vel_x: npc.vel.x,
+                            vel_y: npc.vel.y,
+                            server_tick,
+                        };
+                        if let Ok(payload) = serde_json::to_string(&ev) {
+                            let topic = spatial_topic(&ctx.region, ctx.shard_id);
+                            let _ = ctx.publisher.publish(&topic, &payload).await;
+                        }
+                    }
+                }
             }
         }
 
