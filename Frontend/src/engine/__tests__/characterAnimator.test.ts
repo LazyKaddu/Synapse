@@ -76,3 +76,25 @@ test('Generated 64x64 Male and Female sprite-strip assets exist', () => {
   }
 });
 
+test('Generated 8-directional NPC and animal sprite-strip assets exist', () => {
+  const npcsDir = path.resolve(process.cwd(), 'public', 'npcs');
+  assert.ok(fs.existsSync(path.join(npcsDir, 'manifest.json')));
+  const species = [
+    'villager',
+    'cat',
+    'dog',
+    'fish',
+    'dolphin',
+    'wolf',
+    'sheep',
+    'rabbit',
+    'parrot',
+    'songbird',
+  ];
+  for (const s of species) {
+    assert.ok(fs.existsSync(path.join(npcsDir, s, 'idle.png')), `Missing ${s}/idle.png`);
+    assert.ok(fs.existsSync(path.join(npcsDir, s, 'move.png')), `Missing ${s}/move.png`);
+  }
+  assert.ok(fs.existsSync(path.join(npcsDir, 'villager', 'wave.png')));
+});
+

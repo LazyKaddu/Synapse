@@ -1,0 +1,168 @@
+{
+  "directions": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N",
+    "NE",
+    "E",
+    "SE"
+  ],
+  "species": {
+    "villager": {
+      "id": 1,
+      "frameSize": 64,
+      "layer": "ground",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        },
+        "wave": {
+          "frames": 4,
+          "fps": 5
+        }
+      }
+    },
+    "cat": {
+      "id": 2,
+      "frameSize": 48,
+      "layer": "ground",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    },
+    "dog": {
+      "id": 3,
+      "frameSize": 48,
+      "layer": "ground",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    },
+    "fish": {
+      "id": 4,
+      "frameSize": 48,
+      "layer": "water",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    },
+    "dolphin": {
+      "id": 5,
+      "frameSize": 64,
+      "layer": "water",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    },
+    "wolf": {
+      "id": 6,
+      "frameSize": 48,
+      "layer": "ground",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    },
+    "sheep": {
+      "id": 7,
+      "frameSize": 48,
+      "layer": "ground",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    },
+    "rabbit": {
+      "id": 8,
+      "frameSize": 48,
+      "layer": "ground",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    },
+    "parrot": {
+      "id": 9,
+      "frameSize": 48,
+      "layer": "air",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    },
+    "songbird": {
+      "id": 10,
+      "frameSize": 48,
+      "layer": "air",
+      "animations": {
+        "idle": {
+          "frames": 4,
+          "fps": 5
+        },
+        "move": {
+          "frames": 6,
+          "fps": 9
+        }
+      }
+    }
+  }
+}
