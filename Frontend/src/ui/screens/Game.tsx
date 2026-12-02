@@ -987,7 +987,7 @@ export default function Game(): JSX.Element {
       <div
         style={{
           position: 'absolute',
-          top: 16,
+          top: 64,
           right: 16,
           backgroundColor: 'rgba(15, 23, 42, 0.90)',
           backdropFilter: 'blur(8px)',
