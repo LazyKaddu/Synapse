@@ -1,4 +1,5 @@
 use axum::{
+    http::{header, Method},
     routing::{any, get},
     Router,
 };
@@ -18,7 +19,7 @@ use synapse_storage::{
     CharacterRepository, ChatRepository, DbRouter, PgCharacterRepository, PgChatRepository,
     RedisPresenceManager, RedisPubSubBus, RedisStateCache,
 };
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use uuid::Uuid;
 
 #[tokio::main]
@@ -158,7 +159,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/healthz", get(|| async { "OK" }))
         .route("/readyz", get(|| async { "READY" }))
         .route("/socket", any(ws_handler))
-        .layer(CorsLayer::permissive())
+        .layer(build_cors_layer())
         .with_state(state);
 
     let addr: SocketAddr =
@@ -218,4 +219,42 @@ async fn shutdown_signal(
     }
 
     tracing::info!("All active player states flushed to database. PreStop drain complete.");
+}
+
+fn build_cors_layer() -> CorsLayer {
+    let extra_origins: Vec<String> = std::env::var("CORS_ALLOWED_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin, _req_parts| {
+            let Ok(origin_str) = origin.to_str() else {
+                return false;
+            };
+            if origin_str.starts_with("http://localhost:")
+                || origin_str.starts_with("http://127.0.0.1:")
+                || origin_str == "http://localhost"
+                || origin_str == "http://127.0.0.1"
+            {
+                return true;
+            }
+            extra_origins.iter().any(|allowed| allowed == origin_str)
+        }))
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ACCEPT,
+        ])
+        .allow_credentials(true)
 }

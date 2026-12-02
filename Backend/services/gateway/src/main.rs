@@ -3,6 +3,7 @@ mod state;
 
 use axum::{
     extract::DefaultBodyLimit,
+    http::{header, Method},
     routing::{get, post},
     Router,
 };
@@ -13,7 +14,7 @@ use synapse_common::{init_telemetry, AppConfig};
 use synapse_storage::{
     DbRouter, PgAccountRepository, PgCharacterRepository, PgPrefabRepository, RedisStateCache,
 };
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 #[tokio::main]
@@ -88,7 +89,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .layer(DefaultBodyLimit::max(routes::prefabs::MAX_PREFAB_BYTES))
         .layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive())
+        .layer(build_cors_layer())
         .with_state(state);
 
     let addr: SocketAddr = format!("{}:{}", config.gateway.host, config.gateway.port).parse()?;
@@ -111,4 +112,42 @@ async fn shutdown_signal() {
         .await
         .expect("Failed to install Ctrl+C signal handler");
     tracing::info!("Shutdown signal received, draining Gateway connections...");
+}
+
+fn build_cors_layer() -> CorsLayer {
+    let extra_origins: Vec<String> = std::env::var("CORS_ALLOWED_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin, _req_parts| {
+            let Ok(origin_str) = origin.to_str() else {
+                return false;
+            };
+            if origin_str.starts_with("http://localhost:")
+                || origin_str.starts_with("http://127.0.0.1:")
+                || origin_str == "http://localhost"
+                || origin_str == "http://127.0.0.1"
+            {
+                return true;
+            }
+            extra_origins.iter().any(|allowed| allowed == origin_str)
+        }))
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ACCEPT,
+        ])
+        .allow_credentials(true)
 }

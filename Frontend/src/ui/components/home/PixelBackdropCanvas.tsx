@@ -1,4 +1,11 @@
 import { type JSX, useEffect, useRef } from 'react';
+import {
+  ANIMATION_META,
+  CHARACTER_FRAME_SIZE,
+  DIRECTIONS_8,
+  type CharacterAppearance,
+} from '../../../engine/character/characterTypes.ts';
+import { CharacterSpriteBuilder } from '../../../engine/character/CharacterSpriteBuilder.ts';
 
 const W = 320;
 const H = 180;
@@ -34,8 +41,34 @@ interface Ember {
   maxLife: number;
 }
 
-export function PixelBackdropCanvas(): JSX.Element {
+export interface PixelBackdropCanvasProps {
+  heroAppearance?: CharacterAppearance;
+}
+
+export function PixelBackdropCanvas({
+  heroAppearance,
+}: PixelBackdropCanvasProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stripsRef = useRef<{
+    idle: HTMLCanvasElement | null;
+    walk: HTMLCanvasElement | null;
+  }>({ idle: null, walk: null });
+
+  // Rebuild hero sprite strips whenever appearance changes (real-time preview)
+  useEffect(() => {
+    if (!heroAppearance) return;
+    let cancelled = false;
+    void Promise.all([
+      CharacterSpriteBuilder.renderAnimationStripCanvas(heroAppearance, 'idle'),
+      CharacterSpriteBuilder.renderAnimationStripCanvas(heroAppearance, 'walk'),
+    ]).then(([idle, walk]) => {
+      if (cancelled) return;
+      stripsRef.current = { idle, walk };
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [heroAppearance]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -83,7 +116,7 @@ export function PixelBackdropCanvas(): JSX.Element {
       maxLife: 0.9 + rand() * 0.9,
     }));
 
-    // Precompute mountain & tree silhouettes
+    // Precompute mountain silhouettes
     const farMtn = new Int16Array(W);
     const nearMtn = new Int16Array(W);
     for (let x = 0; x < W; x++) {
@@ -102,6 +135,17 @@ export function PixelBackdropCanvas(): JSX.Element {
     const treePositions = [
       10, 22, 36, 52, 66, 84, 98, 114, 198, 212, 228, 272, 288, 304,
     ];
+
+    // Roaming hero state
+    const hero = {
+      x: 74,
+      y: 136,
+      dir: 1 as 1 | -1, // 1 = East, -1 = West
+      mode: 'walk' as 'walk' | 'wave',
+      timer: 3.4,
+      frame: 0,
+      frameTimer: 0,
+    };
 
     let rafId = 0;
     let last = performance.now();
@@ -209,18 +253,95 @@ export function PixelBackdropCanvas(): JSX.Element {
         ctx.fillRect(sx - 1, 169, 6, 3);
       }
 
-      // 9. Campfire on right side
+      // 9. Roaming & waving customized hero in the meadow
+      hero.timer -= dt;
+      if (hero.mode === 'walk') {
+        hero.x += hero.dir * 16 * dt;
+        if (hero.x >= 224) {
+          hero.x = 224;
+          hero.dir = -1;
+        } else if (hero.x <= 56) {
+          hero.x = 56;
+          hero.dir = 1;
+        }
+        if (hero.timer <= 0 && (hero.x < 96 || hero.x > 220)) {
+          hero.mode = 'wave';
+          hero.timer = 2.4;
+          hero.frame = 0;
+          hero.frameTimer = 0;
+        }
+      } else if (hero.timer <= 0) {
+        hero.mode = 'walk';
+        hero.timer = 4.0 + Math.random() * 2.0;
+        hero.frame = 0;
+        hero.frameTimer = 0;
+      }
+
+      const activeAnim = hero.mode === 'walk' ? 'walk' : 'idle';
+      const meta = ANIMATION_META[activeAnim];
+      hero.frameTimer += dt;
+      if (hero.frameTimer >= 1 / meta.fps) {
+        hero.frameTimer = 0;
+        hero.frame = (hero.frame + 1) % meta.frames;
+      }
+
+      const strip = hero.mode === 'walk' ? stripsRef.current.walk : stripsRef.current.idle;
+      if (strip) {
+        const dirKey = hero.mode === 'wave' ? 'S' : hero.dir === 1 ? 'E' : 'W';
+        const dirRow = DIRECTIONS_8.indexOf(dirKey);
+        const drawSize = 24;
+        const hx = Math.round(hero.x - drawSize / 2);
+        const hy = Math.round(hero.y - drawSize);
+
+        // Ground shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.fillRect(hx + 6, hero.y - 2, 12, 3);
+
+        ctx.drawImage(
+          strip,
+          hero.frame * CHARACTER_FRAME_SIZE,
+          dirRow * CHARACTER_FRAME_SIZE,
+          CHARACTER_FRAME_SIZE,
+          CHARACTER_FRAME_SIZE,
+          hx,
+          hy,
+          drawSize,
+          drawSize
+        );
+
+        // Animated pixel wave arm + "HI" bubble when waving at the player
+        if (hero.mode === 'wave') {
+          const waveUp = Math.floor(tSec * 6) % 2 === 0;
+          ctx.fillStyle = heroAppearance?.colors.skin || '#f0c098';
+          ctx.fillRect(hx + 18, hy + (waveUp ? 7 : 9), 2, 4);
+          ctx.fillRect(hx + (waveUp ? 19 : 17), hy + 6, 2, 2);
+
+          // Tiny pixel speech bubble
+          const bx = hx + 18;
+          const by = hy - 7 + (waveUp ? -1 : 0);
+          ctx.fillStyle = '#EAE6D8';
+          ctx.fillRect(bx, by, 13, 8);
+          ctx.fillRect(bx + 1, by + 8, 2, 2);
+          ctx.fillStyle = '#202124';
+          // Pixel "HI!"
+          ctx.fillRect(bx + 2, by + 2, 1, 4);
+          ctx.fillRect(bx + 3, by + 3, 1, 1);
+          ctx.fillRect(bx + 4, by + 2, 1, 4);
+          ctx.fillRect(bx + 7, by + 2, 1, 4);
+          ctx.fillRect(bx + 10, by + 2, 1, 2);
+          ctx.fillRect(bx + 10, by + 5, 1, 1);
+        }
+      }
+
+      // 10. Campfire on right side
       const fx = 248;
       const fy = 152;
-      // Warm ground glow
       ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
       ctx.fillRect(fx - 14, fy - 4, 28, 12);
-      // Logs
       ctx.fillStyle = '#5c3a21';
       ctx.fillRect(fx - 5, fy + 1, 10, 3);
       ctx.fillStyle = '#3b2313';
       ctx.fillRect(fx - 3, fy + 2, 6, 2);
-      // Flickering flame
       const flicker = Math.floor(tSec * 9) % 3;
       ctx.fillStyle = '#ea580c';
       ctx.fillRect(fx - 3, fy - 4 - flicker, 6, 5 + flicker);
@@ -243,7 +364,7 @@ export function PixelBackdropCanvas(): JSX.Element {
         ctx.fillRect(Math.floor(e.x), Math.floor(e.y), 1, 1);
       }
 
-      // 10. Drifting fireflies
+      // 11. Drifting fireflies
       for (const f of fireflies) {
         f.x += f.vx * dt;
         f.y += f.vy * dt;
@@ -263,7 +384,7 @@ export function PixelBackdropCanvas(): JSX.Element {
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [heroAppearance?.colors.skin]);
 
   return (
     <canvas
@@ -273,4 +394,3 @@ export function PixelBackdropCanvas(): JSX.Element {
     />
   );
 }
-

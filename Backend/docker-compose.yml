@@ -31,9 +31,14 @@ services:
       DB_PASSWORD: synapse_password
       DB_HOST: postgres
       DB_NAME: synapse_mmo
+      AUTH_TYPE: scram-sha-256
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 10000
       DEFAULT_POOL_SIZE: 50
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       - "6432:5432"
     depends_on:
@@ -68,6 +73,57 @@ services:
       - "7882:7882/udp"
     environment:
       LIVEKIT_KEYS: "devkey: secret"
+
+  # Stateless REST API Gateway
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.gateway
+    container_name: synapse-gateway
+    restart: unless-stopped
+    environment:
+      SYNAPSE_ENV: kubernetes
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Stateful WebSocket Spatial Game Server
+  game-server:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.game-server
+    container_name: synapse-game-server
+    restart: unless-stopped
+    environment:
+      SYNAPSE_ENV: kubernetes
+    ports:
+      - "9000:9000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+
+  # Background Cold-State Flusher & Cleaner
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+    container_name: synapse-worker
+    restart: unless-stopped
+    environment:
+      SYNAPSE_ENV: kubernetes
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
   postgres_data:

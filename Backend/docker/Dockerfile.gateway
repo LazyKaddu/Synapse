@@ -2,7 +2,7 @@
 # Multi-stage Dockerfile: Synapse API Gateway (Stateless REST Service)
 # ==============================================================================
 
-FROM rust:1.82-bookworm AS builder
+FROM rust:1-bookworm AS builder
 WORKDIR /app
 
 # Install build dependencies

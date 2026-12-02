@@ -7,7 +7,10 @@ import {
 } from '../../../engine/procedural/landmarkFinder.ts';
 import { WorldNoise } from '../../../engine/procedural/worldNoise.ts';
 import { useGameStore } from '../../../store/gameStore.ts';
-import { TOKENS } from '../building-editor/theme.ts';
+import {
+  PIXEL_BTN_SMALL_PRIMARY,
+  PIXEL_PANEL,
+} from '../home/HomeModals.tsx';
 import { ForestIcon, LandmarkIcon, TeleportIcon, WaterIcon } from './icons.tsx';
 
 export interface LandmarksTabProps {
@@ -18,7 +21,6 @@ export interface LandmarksTabProps {
 export const LandmarksTab: React.FC<LandmarksTabProps> = ({ worldNoise, onTeleport }) => {
   const currentTileCoords = useGameStore((state) => state.tileCoords);
 
-  // Compute nearest landmarks relative to player's current tile position
   const landmarks = useMemo(() => {
     const originX = currentTileCoords.x;
     const originY = currentTileCoords.y;
@@ -57,22 +59,11 @@ export const LandmarksTab: React.FC<LandmarksTabProps> = ({ worldNoise, onTelepo
     categoryBadge: string,
     icon: React.ReactNode,
     landmark: LandmarkResult | null,
-    extraInfo?: string,
-    accentColor: string = TOKENS.accent,
-    accentSurface: string = TOKENS.accentSurface
+    extraInfo?: string
   ) => {
     if (!landmark) {
       return (
-        <div
-          style={{
-            backgroundColor: TOKENS.bgRaised,
-            border: `1px solid ${TOKENS.hairline}`,
-            borderRadius: 8,
-            padding: 16,
-            color: TOKENS.textMuted,
-            fontSize: 12,
-          }}
-        >
+        <div className={`${PIXEL_PANEL} bg-[var(--ui-fg)]/5 p-3 text-xs text-[var(--ui-fg)]/60`}>
           No {title.toLowerCase()} found within search radius.
         </div>
       );
@@ -83,104 +74,46 @@ export const LandmarksTab: React.FC<LandmarksTabProps> = ({ worldNoise, onTelepo
       distTiles === 0 ? 'Current Location' : `${distTiles} tiles away`;
 
     return (
-      <div
-        style={{
-          backgroundColor: TOKENS.bgRaised,
-          border: `1px solid ${TOKENS.hairlineStrong}`,
-          borderRadius: 8,
-          padding: 16,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-          transition: `transform 140ms ${TOKENS.ease}, border-color 140ms ${TOKENS.ease}`,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 8,
-                backgroundColor: accentSurface,
-                color: accentColor,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
+      <div className={`${PIXEL_PANEL} flex flex-col gap-3 bg-[var(--ui-fg)]/5 p-3.5`}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[var(--ui-accent)] bg-[var(--ui-accent)]/15 text-[var(--ui-accent)]">
               {icon}
             </div>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: TOKENS.textPrimary }}>
+            <div className="min-w-0">
+              <div className="truncate font-['Press_Start_2P',ui-monospace,monospace] text-[10px] leading-snug text-[var(--ui-fg)]">
                 {title}
               </div>
-              <div style={{ fontSize: 11, color: TOKENS.textSecondary, marginTop: 2 }}>
+              <div className="mt-1 truncate text-xs text-[var(--ui-fg)]/70">
                 {subtitle}
               </div>
             </div>
           </div>
 
-          <span
-            style={{
-              fontSize: 10,
-              padding: '2px 8px',
-              borderRadius: 4,
-              fontWeight: 600,
-              backgroundColor: accentSurface,
-              color: accentColor,
-              border: `1px solid ${accentColor}40`,
-              textTransform: 'uppercase',
-              letterSpacing: 0.5,
-              whiteSpace: 'nowrap',
-            }}
-          >
+          <span className="shrink-0 whitespace-nowrap border border-[var(--ui-accent)]/50 bg-[var(--ui-accent)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--ui-accent)]">
             {categoryBadge}
           </span>
         </div>
 
         {/* Distance & Coordinates Bar */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '8px 12px',
-            backgroundColor: TOKENS.bgDeepest,
-            borderRadius: 6,
-            fontSize: 12,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ color: TOKENS.textMuted }}>Coords:</span>
-            <span
-              style={{
-                fontFamily: TOKENS.fontMono,
-                color: TOKENS.textPrimary,
-                fontWeight: 600,
-              }}
-            >
+        <div className="flex items-center justify-between border-2 border-[var(--ui-fg)]/20 bg-[var(--ui-bg)] px-3 py-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-[var(--ui-fg)]/55">Coords:</span>
+            <span className="font-mono font-semibold tabular-nums text-[var(--ui-fg)]">
               ({landmark.tileX}, {landmark.tileY})
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ color: TOKENS.textMuted }}>Distance:</span>
-            <span
-              style={{
-                fontFamily: TOKENS.fontMono,
-                color: distTiles === 0 ? TOKENS.positive : TOKENS.accent,
-                fontWeight: 600,
-              }}
-            >
+          <div className="flex items-center gap-2">
+            <span className="text-[var(--ui-fg)]/55">Distance:</span>
+            <span className="font-mono font-semibold tabular-nums text-[var(--ui-accent)]">
               {distanceString}
             </span>
           </div>
         </div>
 
         {extraInfo && (
-          <div style={{ fontSize: 11, color: TOKENS.textMuted, fontStyle: 'italic' }}>
+          <div className="text-xs leading-relaxed text-[var(--ui-fg)]/65">
             {extraInfo}
           </div>
         )}
@@ -189,65 +122,42 @@ export const LandmarksTab: React.FC<LandmarksTabProps> = ({ worldNoise, onTelepo
         <button
           type="button"
           onClick={() => onTeleport(landmark.worldX, landmark.worldY, landmark.name)}
-          style={{
-            height: 34,
-            backgroundColor: accentColor,
-            color: TOKENS.accentText,
-            border: `1px solid ${accentColor}`,
-            borderRadius: 6,
-            fontWeight: 600,
-            fontSize: 12,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 6,
-            transition: `opacity 140ms ${TOKENS.ease}`,
-          }}
+          className={`${PIXEL_BTN_SMALL_PRIMARY} h-9 w-full justify-center`}
         >
           <TeleportIcon size={14} />
-          Teleport to {title}
+          <span>Teleport to {title}</span>
         </button>
       </div>
     );
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* 1. Nearest Village Plaza */}
+    <div className="flex flex-col gap-3">
       {renderCard(
         landmarks.village?.name ?? 'Nearest Village Plaza',
         landmarks.village ? `Procedural Settlement: ${landmarks.village.villageName}` : 'Civilian Town Center',
         'Town Plaza',
-        <LandmarkIcon size={20} />,
+        <LandmarkIcon size={18} />,
         landmarks.village,
-        'Town plaza features cobblestone square, town well, street grid, and surrounding merchant cottages.',
-        '#f59e0b',
-        'rgba(245, 158, 11, 0.15)'
+        'Town plaza features cobblestone square, town well, street grid, and surrounding cottages.'
       )}
 
-      {/* 2. Nearest Forest Grove */}
       {renderCard(
         'Nearest Forest Grove',
         `${landmarks.forestZoneLabel} · ${landmarks.forestCanopyLabel}`,
         'Forestry',
-        <ForestIcon size={20} />,
+        <ForestIcon size={18} />,
         landmarks.forest,
-        'Old-growth timber canopy, sunlit clearings, and ecological tree clusters with natural clearance.',
-        '#22c55e',
-        'rgba(34, 197, 94, 0.15)'
+        'Old-growth timber canopy, sunlit clearings, and ecological tree clusters with natural clearance.'
       )}
 
-      {/* 3. Nearest Water / Shoreline */}
       {renderCard(
         'Nearest Water & Shoreline',
         'Natural Basin & Lake Shore',
         'Aquatic',
-        <WaterIcon size={20} />,
+        <WaterIcon size={18} />,
         landmarks.water,
-        'Submerged freshwater basin. Safe landing system auto-relocates arrival to adjacent walkable beach/shore.',
-        '#06b6d4',
-        'rgba(6, 182, 212, 0.15)'
+        'Freshwater basin. Safe landing auto-relocates arrival to adjacent walkable shore.'
       )}
     </div>
   );

@@ -1,6 +1,11 @@
 @import "tailwindcss";
 
 :root {
+  /* 3-Color UI Palette (Retro 8-bit: Arcade Charcoal, Vintage Pixel Cream, 8-bit Yellow) */
+  --ui-bg: #202124;
+  --ui-fg: #EAE6D8;
+  --ui-accent: #FFD447;
+
   --text: #6b6375;
   --text-h: #08060d;
   --bg: #fff;
@@ -35,7 +40,7 @@
 @media (prefers-color-scheme: dark) {
   @import "tailwindcss";
 
-:root {
+  :root {
     --text: #9ca3af;
     --text-h: #f3f4f6;
     --bg: #16171d;
@@ -80,20 +85,24 @@
     font-size: 56px;
     letter-spacing: -1.68px;
     margin: 32px 0;
+
     @media (max-width: 1024px) {
       font-size: 36px;
       margin: 20px 0;
     }
   }
+
   h2 {
     font-size: 24px;
     line-height: 118%;
     letter-spacing: -0.24px;
     margin: 0 0 8px;
+
     @media (max-width: 1024px) {
       font-size: 20px;
     }
   }
+
   p {
     margin: 0;
   }
@@ -112,4 +121,21 @@ code {
   line-height: 135%;
   padding: 4px 8px;
   background: var(--code-bg);
+}
+
+@keyframes pixel-marquee {
+  0%, 25% {
+    transform: translateX(0);
+  }
+  70%, 85% {
+    transform: translateX(calc(-1 * var(--marquee-distance, 0px)));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.animate-pixel-marquee {
+  display: inline-block;
+  animation: pixel-marquee 7s linear infinite;
 }

@@ -5,7 +5,11 @@ import {
   useTeleportStore,
 } from '../../../store/teleportStore.ts';
 import { WorldNoise } from '../../../engine/procedural/worldNoise.ts';
-import { keycapStyle, TOKENS } from '../building-editor/theme.ts';
+import {
+  PIXEL_BTN_SMALL,
+  PIXEL_KEYCAP,
+  PIXEL_PANEL,
+} from '../home/HomeModals.tsx';
 import {
   CloseIcon,
   CompassIcon,
@@ -55,7 +59,7 @@ export const TeleporterModal: React.FC<TeleporterModalProps> = ({ onTeleport }) 
     if (onTeleport) {
       onTeleport(worldX, worldY, label);
     } else {
-      showToast(label ? `Teleported to ${label}` : 'Teleported!', 'success');
+      showToast(label ? `Teleported to ${label}` : 'Teleported.', 'success');
       closeModal();
     }
   };
@@ -72,85 +76,27 @@ export const TeleporterModal: React.FC<TeleporterModalProps> = ({ onTeleport }) 
       aria-modal="true"
       aria-label="Teleportation Waypoint Modal"
       onClick={closeModal}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 99900,
-        backgroundColor: 'rgba(9, 11, 16, 0.78)',
-        backdropFilter: 'blur(8px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-        fontFamily: TOKENS.fontSans,
-      }}
+      className="fixed inset-0 z-[99900] flex select-none items-center justify-center bg-[var(--ui-bg)]/80 p-4 font-sans text-[var(--ui-fg)]"
     >
       {/* Modal Dialog Card */}
       <div
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: 620,
-          maxHeight: '90vh',
-          backgroundColor: TOKENS.bgPanel,
-          border: `1px solid ${TOKENS.hairlineStrong}`,
-          borderRadius: 12,
-          boxShadow: '0 25px 60px rgba(0, 0, 0, 0.65), 0 0 1px rgba(255, 255, 255, 0.2)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          animation: 'teleportModalEnter 180ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
+        className={`${PIXEL_PANEL} flex max-h-[90vh] w-full max-w-[620px] flex-col overflow-hidden bg-[var(--ui-bg)]`}
       >
         {/* Modal Header */}
-        <header
-          style={{
-            padding: '16px 20px',
-            borderBottom: `1px solid ${TOKENS.hairline}`,
-            backgroundColor: TOKENS.bgRaised,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 8,
-                backgroundColor: TOKENS.accentSurface,
-                color: TOKENS.accent,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: `0 0 12px ${TOKENS.accentHairline}`,
-              }}
-            >
-              <TeleportIcon size={20} />
+        <header className="flex items-center justify-between gap-4 border-b-2 border-[var(--ui-fg)]/25 bg-[var(--ui-fg)]/5 px-5 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[var(--ui-accent)] bg-[var(--ui-accent)]/15 text-[var(--ui-accent)]">
+              <TeleportIcon size={18} />
             </div>
 
             <div>
-              <div
-                style={{
-                  fontSize: 16,
-                  fontWeight: 600,
-                  color: TOKENS.textPrimary,
-                  letterSpacing: -0.2,
-                }}
-              >
+              <h2 className="m-0 font-['Press_Start_2P',ui-monospace,monospace] text-[12px] leading-snug text-[var(--ui-accent)]">
                 Teleportation Waypoint
-              </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  color: TOKENS.textSecondary,
-                  marginTop: 2,
-                }}
-              >
+              </h2>
+              <p className="mt-1 text-xs text-[var(--ui-fg)]/70">
                 Instant transit across landmarks, coordinates, and online friends
-              </div>
+              </p>
             </div>
           </div>
 
@@ -158,36 +104,17 @@ export const TeleporterModal: React.FC<TeleporterModalProps> = ({ onTeleport }) 
             type="button"
             onClick={closeModal}
             aria-label="Close modal"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              background: 'none',
-              border: `1px solid ${TOKENS.hairline}`,
-              borderRadius: 6,
-              padding: '6px 10px',
-              color: TOKENS.textSecondary,
-              cursor: 'pointer',
-              fontSize: 12,
-              backgroundColor: TOKENS.bgPanel,
-              transition: `all 140ms ${TOKENS.ease}`,
-            }}
+            className={`${PIXEL_BTN_SMALL} shrink-0 gap-1.5 px-2.5`}
           >
             <CloseIcon size={14} />
-            <span style={keycapStyle}>Esc</span>
+            <span className="leading-none">Esc</span>
           </button>
         </header>
 
         {/* Tab Switcher Navigation */}
         <div
           role="tablist"
-          style={{
-            display: 'flex',
-            borderBottom: `1px solid ${TOKENS.hairline}`,
-            backgroundColor: TOKENS.bgDeepest,
-            padding: '0 16px',
-            gap: 4,
-          }}
+          className="grid grid-cols-3 gap-2 border-b-2 border-[var(--ui-fg)]/25 bg-[var(--ui-bg)] px-4 py-2.5"
         >
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -198,39 +125,24 @@ export const TeleporterModal: React.FC<TeleporterModalProps> = ({ onTeleport }) 
                 aria-selected={isActive}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '12px 16px',
-                  border: 'none',
-                  borderBottom: `2px solid ${isActive ? TOKENS.accent : 'transparent'}`,
-                  backgroundColor: 'transparent',
-                  color: isActive ? TOKENS.textPrimary : TOKENS.textSecondary,
-                  fontSize: 13,
-                  fontWeight: isActive ? 600 : 500,
-                  cursor: 'pointer',
-                  transition: `all 140ms ${TOKENS.ease}`,
-                }}
+                data-active={isActive}
+                className={`${PIXEL_BTN_SMALL} h-9 w-full whitespace-nowrap px-2 text-xs ${
+                  isActive
+                    ? 'border-[var(--ui-accent)] bg-[var(--ui-fg)]/15 text-[var(--ui-accent)]'
+                    : 'text-[var(--ui-fg)]/75'
+                }`}
               >
-                <span style={{ color: isActive ? TOKENS.accent : TOKENS.textMuted }}>
+                <span className={isActive ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-fg)]/60'}>
                   {tab.icon}
                 </span>
-                {tab.label}
+                <span>{tab.label}</span>
               </button>
             );
           })}
         </div>
 
         {/* Modal Scrollable Body */}
-        <main
-          style={{
-            padding: 20,
-            overflowY: 'auto',
-            maxHeight: 'calc(90vh - 160px)',
-            backgroundColor: TOKENS.bgPanel,
-          }}
-        >
+        <main className="max-h-[calc(90vh-170px)] overflow-y-auto bg-[var(--ui-bg)] p-4 [scrollbar-color:var(--ui-fg)_var(--ui-bg)] [scrollbar-width:thin]">
           {activeTab === 'landmarks' && (
             <LandmarksTab worldNoise={worldNoise} onTeleport={handleExecuteTeleport} />
           )}
@@ -245,32 +157,15 @@ export const TeleporterModal: React.FC<TeleporterModalProps> = ({ onTeleport }) 
         </main>
 
         {/* Modal Footer Hints */}
-        <footer
-          style={{
-            padding: '10px 20px',
-            borderTop: `1px solid ${TOKENS.hairline}`,
-            backgroundColor: TOKENS.bgDeepest,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 11,
-            color: TOKENS.textMuted,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                backgroundColor: TOKENS.positive,
-              }}
-            />
+        <footer className="flex items-center justify-between border-t-2 border-[var(--ui-fg)]/20 bg-[var(--ui-fg)]/5 px-5 py-2.5 text-xs text-[var(--ui-fg)]/65">
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-2 w-2 bg-[var(--ui-accent)]" />
             <span>Anti-stuck safe landing enabled</span>
           </div>
 
-          <div>
-            Press <kbd style={keycapStyle}>T</kbd> to toggle in-game
+          <div className="flex items-center gap-1.5">
+            <span>Toggle</span>
+            <kbd className={PIXEL_KEYCAP}>T</kbd>
           </div>
         </footer>
       </div>
