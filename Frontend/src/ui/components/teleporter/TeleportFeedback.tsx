@@ -11,33 +11,19 @@ export const TeleportFeedback: React.FC = () => {
   const getToastColors = (type: ToastType = 'info') => {
     switch (type) {
       case 'success':
+      case 'warning':
+      case 'info':
         return {
-          border: 'rgba(74, 222, 128, 0.5)',
-          glow: '0 4px 20px rgba(74, 222, 128, 0.25)',
-          badgeColor: '#4ade80',
-          badgeBg: 'rgba(74, 222, 128, 0.15)',
+          border: TOKENS.accent,
+          badgeColor: TOKENS.accentText,
+          badgeBg: TOKENS.accent,
         };
       case 'error':
-        return {
-          border: 'rgba(248, 113, 113, 0.5)',
-          glow: '0 4px 20px rgba(248, 113, 113, 0.25)',
-          badgeColor: '#f87171',
-          badgeBg: 'rgba(248, 113, 113, 0.15)',
-        };
-      case 'warning':
-        return {
-          border: 'rgba(251, 191, 36, 0.5)',
-          glow: '0 4px 20px rgba(251, 191, 36, 0.25)',
-          badgeColor: '#fbbf24',
-          badgeBg: 'rgba(251, 191, 36, 0.15)',
-        };
-      case 'info':
       default:
         return {
-          border: 'rgba(56, 189, 248, 0.5)',
-          glow: '0 4px 20px rgba(56, 189, 248, 0.25)',
-          badgeColor: '#38bdf8',
-          badgeBg: 'rgba(56, 189, 248, 0.15)',
+          border: TOKENS.hairlineStrong,
+          badgeColor: TOKENS.textPrimary,
+          badgeBg: TOKENS.bgHover,
         };
     }
   };
@@ -46,7 +32,7 @@ export const TeleportFeedback: React.FC = () => {
 
   return (
     <>
-      {/* 1. Fullscreen Radial Cyan/Blue Pulse Vignette */}
+      {/* 1. Fullscreen Teleport Pulse Vignette */}
       <div
         aria-hidden="true"
         style={{
@@ -57,8 +43,7 @@ export const TeleportFeedback: React.FC = () => {
           opacity: flashActive ? 1 : 0,
           transition: 'opacity 240ms cubic-bezier(0.22, 1, 0.36, 1)',
           background:
-            'radial-gradient(circle at center, rgba(56, 189, 248, 0.45) 0%, rgba(14, 165, 233, 0.28) 45%, rgba(6, 182, 212, 0.55) 75%, rgba(2, 132, 199, 0.82) 100%)',
-          boxShadow: 'inset 0 0 140px rgba(56, 189, 248, 0.65)',
+            'radial-gradient(circle at center, color-mix(in srgb, var(--ui-accent) 32%, transparent) 0%, color-mix(in srgb, var(--ui-accent) 55%, transparent) 100%)',
         }}
       />
 
@@ -77,11 +62,10 @@ export const TeleportFeedback: React.FC = () => {
             alignItems: 'center',
             gap: 12,
             padding: '10px 18px',
-            borderRadius: 10,
-            backgroundColor: 'rgba(15, 23, 42, 0.94)',
-            backdropFilter: 'blur(16px)',
-            border: `1px solid ${toastStyle.border}`,
-            boxShadow: `0 8px 30px rgba(0, 0, 0, 0.5), ${toastStyle.glow}`,
+            borderRadius: 0,
+            backgroundColor: TOKENS.bgPanel,
+            border: `2px solid ${toastStyle.border}`,
+            boxShadow: 'inset 0 0 0 2px var(--ui-bg), 0 4px 0 var(--ui-bg)',
             color: TOKENS.textPrimary,
             fontFamily: TOKENS.fontSans,
             fontSize: 13,
@@ -93,7 +77,7 @@ export const TeleportFeedback: React.FC = () => {
             style={{
               width: 24,
               height: 24,
-              borderRadius: '50%',
+              borderRadius: 0,
               backgroundColor: toastStyle.badgeBg,
               color: toastStyle.badgeColor,
               display: 'flex',
@@ -133,7 +117,7 @@ export const TeleportFeedback: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: 4,
+              borderRadius: 0,
             }}
           >
             <CloseIcon size={14} />

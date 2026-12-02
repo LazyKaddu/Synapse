@@ -2,7 +2,12 @@ import React, { useMemo } from 'react';
 import { useSocialStore, type FriendDto } from '../../../store/socialStore.ts';
 import { useGameStore } from '../../../store/gameStore.ts';
 import { useTeleportStore } from '../../../store/teleportStore.ts';
-import { TOKENS } from '../building-editor/theme.ts';
+import {
+  PIXEL_BTN_SMALL,
+  PIXEL_BTN_SMALL_PRIMARY,
+  PIXEL_KEYCAP,
+  PIXEL_PANEL,
+} from '../home/HomeModals.tsx';
 import { FriendsIcon, TeleportIcon } from './icons.tsx';
 
 export interface FriendsTabProps {
@@ -22,7 +27,6 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({ onTeleport }) => {
   const players = useGameStore((state) => state.players);
   const showToast = useTeleportStore((state) => state.showToast);
 
-  // Sort friends: online friends first, then alphabetically
   const sortedFriends = useMemo(() => {
     if (!friends || !Array.isArray(friends)) return [];
     return [...friends].sort((a, b) => {
@@ -46,54 +50,29 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({ onTeleport }) => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: 12,
-          color: TOKENS.textSecondary,
-        }}
-      >
-        <span
-          style={{
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: 0.5,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <FriendsIcon size={14} />
-          Friends Directory
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between text-xs">
+        <span className="flex items-center gap-2 font-['Press_Start_2P',ui-monospace,monospace] text-[10px] text-[var(--ui-fg)]">
+          <FriendsIcon size={14} className="text-[var(--ui-accent)]" />
+          <span>Friends Directory</span>
         </span>
-        <span style={{ color: TOKENS.textMuted }}>
+        <span className="font-mono text-[11px] tabular-nums text-[var(--ui-fg)]/60">
           {friends.filter((f) => f.is_online).length} of {friends.length} online
         </span>
       </div>
 
       {sortedFriends.length === 0 ? (
-        <div
-          style={{
-            backgroundColor: TOKENS.bgRaised,
-            border: `1px solid ${TOKENS.hairline}`,
-            borderRadius: 8,
-            padding: 24,
-            textAlign: 'center',
-            color: TOKENS.textSecondary,
-            fontSize: 13,
-          }}
-        >
-          <FriendsIcon size={24} style={{ margin: '0 auto 8px auto', opacity: 0.6 }} />
+        <div className={`${PIXEL_PANEL} bg-[var(--ui-fg)]/5 p-6 text-center text-xs text-[var(--ui-fg)]/70`}>
+          <FriendsIcon size={24} className="mx-auto mb-2 text-[var(--ui-fg)]/50" />
           <div>No friends found in your social roster.</div>
-          <div style={{ fontSize: 11, color: TOKENS.textMuted, marginTop: 4 }}>
-            Press <kbd style={{ padding: '2px 4px', background: TOKENS.bgHover, borderRadius: 3 }}>Enter</kbd> to open Chat & add friends!
+          <div className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-[var(--ui-fg)]/55">
+            <span>Press</span>
+            <kbd className={PIXEL_KEYCAP}>Tab</kbd>
+            <span>to open Social &amp; add friends</span>
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="flex flex-col gap-2.5">
           {sortedFriends.map((friend) => {
             const isOnline = friend.is_online === true;
             const playerEntry = players.get(friend.user_id);
@@ -103,79 +82,50 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({ onTeleport }) => {
 
             const tileX = coord ? Math.floor(coord.x / 64) : null;
             const tileY = coord ? Math.floor(coord.y / 64) : null;
+            const cleanName = friend.username.replace(/\s*\[ID:\s*[^\]]+\]/, '');
 
             return (
               <div
                 key={friend.user_id}
-                style={{
-                  backgroundColor: TOKENS.bgRaised,
-                  border: `1px solid ${isOnline ? TOKENS.hairlineStrong : TOKENS.hairline}`,
-                  borderRadius: 8,
-                  padding: '12px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  opacity: isOnline ? 1 : 0.65,
-                  transition: `background-color 140ms ${TOKENS.ease}`,
-                }}
+                className={`${PIXEL_PANEL} flex items-center justify-between gap-3 bg-[var(--ui-fg)]/5 px-3.5 py-2.5 ${
+                  isOnline ? 'opacity-100' : 'opacity-65'
+                }`}
               >
                 {/* Friend Info & Online Status */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        backgroundColor: isOnline ? TOKENS.positive : TOKENS.textMuted,
-                        boxShadow: isOnline ? `0 0 6px ${TOKENS.positive}` : 'none',
-                      }}
-                      title={isOnline ? 'Online' : 'Offline'}
-                    />
-                    <span
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: TOKENS.textPrimary,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {friend.username}
+                <div className="grid min-w-0 flex-1 grid-cols-[10px_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+                  <span
+                    className={`h-2 w-2 justify-self-center ${
+                      isOnline ? 'bg-[var(--ui-accent)]' : 'bg-[var(--ui-fg)]/40'
+                    }`}
+                    title={isOnline ? 'Online' : 'Offline'}
+                  />
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-['Press_Start_2P',ui-monospace,monospace] text-[10px] leading-none text-[var(--ui-fg)]">
+                      {cleanName}
                     </span>
                     <span
-                      style={{
-                        fontSize: 10,
-                        padding: '1px 6px',
-                        borderRadius: 3,
-                        fontWeight: 500,
-                        backgroundColor: isOnline ? TOKENS.positiveSurface : TOKENS.bgHover,
-                        color: isOnline ? TOKENS.positive : TOKENS.textMuted,
-                        border: `1px solid ${isOnline ? 'rgba(76, 195, 138, 0.3)' : TOKENS.hairline}`,
-                      }}
+                      className={`shrink-0 border px-1.5 py-0.5 font-mono text-[10px] leading-none ${
+                        isOnline
+                          ? 'border-[var(--ui-accent)]/60 bg-[var(--ui-accent)]/15 text-[var(--ui-accent)]'
+                          : 'border-[var(--ui-fg)]/20 bg-[var(--ui-bg)] text-[var(--ui-fg)]/55'
+                      }`}
                     >
                       {isOnline ? 'ONLINE' : 'OFFLINE'}
                     </span>
                   </div>
 
-                  {/* Friend Active Coordinates */}
+                  <span aria-hidden="true" />
                   <div
-                    style={{
-                      fontSize: 11,
-                      fontFamily: TOKENS.fontMono,
-                      color: isOnline ? TOKENS.accent : TOKENS.textMuted,
-                    }}
+                    className={`truncate font-mono text-[11px] tabular-nums ${
+                      isOnline ? 'text-[var(--ui-accent)]' : 'text-[var(--ui-fg)]/55'
+                    }`}
                   >
                     {isOnline && coord && tileX !== null && tileY !== null ? (
                       <span>
                         Tile ({tileX}, {tileY}) · World ({Math.round(coord.x)}, {Math.round(coord.y)}) px
                       </span>
                     ) : (
-                      <span style={{ fontStyle: 'italic', fontFamily: TOKENS.fontSans }}>
-                        Coordinates unavailable (Player offline)
-                      </span>
+                      <span>Coordinates unavailable (Player offline)</span>
                     )}
                   </div>
                 </div>
@@ -185,27 +135,15 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({ onTeleport }) => {
                   type="button"
                   disabled={!isOnline}
                   onClick={() => handleFriendTeleport(friend)}
-                  title={isOnline ? `Teleport directly to ${friend.username}` : 'Cannot teleport to offline friend'}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    height: 32,
-                    padding: '0 12px',
-                    borderRadius: 6,
-                    border: `1px solid ${isOnline ? TOKENS.accentHairline : TOKENS.hairline}`,
-                    backgroundColor: isOnline ? TOKENS.accentSurface : TOKENS.bgHover,
-                    color: isOnline ? TOKENS.accent : TOKENS.textMuted,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: isOnline ? 'pointer' : 'not-allowed',
-                    flexShrink: 0,
-                    transition: `all 140ms ${TOKENS.ease}`,
-                  }}
+                  title={isOnline ? `Teleport directly to ${cleanName}` : 'Cannot teleport to offline friend'}
+                  className={
+                    isOnline
+                      ? `${PIXEL_BTN_SMALL_PRIMARY} shrink-0`
+                      : `${PIXEL_BTN_SMALL} shrink-0 cursor-not-allowed opacity-45`
+                  }
                 >
                   <TeleportIcon size={14} />
-                  Teleport
+                  <span>Teleport</span>
                 </button>
               </div>
             );
