@@ -512,11 +512,11 @@ export function EditorGridCanvas({
                   width: cellSize,
                   height: cellSize,
                   boxSizing: 'border-box',
-                  backgroundColor: isCheckerAlt ? '#121622' : '#0f131d',
+                  backgroundColor: isCheckerAlt ? TOKENS.bgRaised : TOKENS.bgCanvas,
                   borderRight:
-                    col < gridW - 1 ? `1px solid rgba(238, 240, 245, 0.05)` : 'none',
+                    col < gridW - 1 ? `1px solid ${TOKENS.hairline}` : 'none',
                   borderBottom:
-                    row < gridH - 1 ? `1px solid rgba(238, 240, 245, 0.05)` : 'none',
+                    row < gridH - 1 ? `1px solid ${TOKENS.hairline}` : 'none',
                 }}
               >
                 {cellStack.map((entry, stackIdx) =>
@@ -551,8 +551,8 @@ export function EditorGridCanvas({
                       minWidth: 14,
                       height: 14,
                       padding: '0 3px',
-                      borderRadius: 3,
-                      backgroundColor: 'rgba(9, 11, 16, 0.85)',
+                      borderRadius: 0,
+                      backgroundColor: TOKENS.bgDeepest,
                       border: `1px solid ${TOKENS.hairlineStrong}`,
                       color: TOKENS.textPrimary,
                       fontFamily: TOKENS.fontMono,

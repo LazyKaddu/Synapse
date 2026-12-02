@@ -22,9 +22,15 @@ import { useCharacterAppearanceStore } from '../../store/characterAppearanceStor
 import { useAuthStore } from '../../store/authStore.ts';
 import { apiClient } from '../../api/client.ts';
 import { gameSocket } from '../../network/socket.ts';
+import {
+  PIXEL_BTN_SMALL,
+  PIXEL_BTN_SMALL_PRIMARY,
+  PIXEL_PANEL,
+} from './home/HomeModals.tsx';
 
 interface CharacterEditorModalProps {
   onClose: () => void;
+  onPreviewChange?: (appearance: CharacterAppearance) => void;
 }
 
 const VIEW_LABELS: Array<{ key: EditorViewKind; label: string }> = [
@@ -55,7 +61,10 @@ const SWATCH_PALETTES: Record<ColorRegion, string[]> = {
   accessory: ['#d8a820', '#ef4444', '#38bdf8', '#10b981', '#1e293b', '#f8fafc', '#a855f7'],
 };
 
-export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onClose }) => {
+export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({
+  onClose,
+  onPreviewChange,
+}) => {
   const savedAppearance = useCharacterAppearanceStore((s) => s.appearance);
   const setAppearance = useCharacterAppearanceStore((s) => s.setAppearance);
   const selectedCharacter = useAuthStore((s) => s.selectedCharacter);
@@ -77,6 +86,10 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onCl
   const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Sync brush color when switching active region
+  useEffect(() => {
+    onPreviewChange?.(draft);
+  }, [draft, onPreviewChange]);
+
   const handleSelectRegion = (region: ColorRegion) => {
     setActiveRegion(region);
     setBrushColor(draft.colors[region]);
@@ -236,122 +249,53 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onCl
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1200,
-        backgroundColor: 'rgba(2, 6, 23, 0.78)',
-        backdropFilter: 'blur(6px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-      }}
+      className="fixed inset-0 z-[1200] flex items-center justify-center bg-[var(--ui-bg)]/80 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        style={{
-          width: 'min(1040px, 96vw)',
-          maxHeight: '92vh',
-          backgroundColor: '#0f172a',
-          border: '1px solid rgba(148, 163, 184, 0.25)',
-          borderRadius: 14,
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65)',
-          color: '#f8fafc',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
+        className={`${PIXEL_PANEL} flex max-h-[92vh] w-[min(1040px,96vw)] flex-col overflow-hidden text-[var(--ui-fg)]`}
       >
         {/* Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '14px 20px',
-            borderBottom: '1px solid rgba(148, 163, 184, 0.18)',
-            backgroundColor: '#1e293b',
-          }}
-        >
+        <div className="flex items-center justify-between border-b-2 border-[var(--ui-fg)]/25 bg-[var(--ui-fg)]/5 px-5 py-3">
           <div>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
-              Character Personalizer (Color-Only 5-View Editor)
+            <h2 className="m-0 text-base font-semibold text-[var(--ui-accent)]">
+              Character design
             </h2>
-            <p style={{ margin: '2px 0 0', fontSize: 12, color: '#94a3b8' }}>
-              Click any region on the Front, Back, Side, Top, or Bottom views to recolor it. Template shape is preserved for sprite-strip animations.
+            <p className="mt-0.5 text-xs text-[var(--ui-fg)]/70">
+              Click any region on the 5 views to recolor it. Changes update the hero in real time.
             </p>
           </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'rgba(148, 163, 184, 0.15)',
-              border: '1px solid rgba(148, 163, 184, 0.25)',
-              color: '#e2e8f0',
-              borderRadius: 8,
-              padding: '6px 12px',
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
-          >
+          <button onClick={onClose} className={PIXEL_BTN_SMALL}>
             Close [Esc]
           </button>
         </div>
 
         {/* Body */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1.35fr 1fr',
-            gap: 16,
-            padding: 18,
-            overflowY: 'auto',
-          }}
-        >
+        <div className="grid grid-cols-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[1.35fr_1fr] [scrollbar-color:var(--ui-fg)_var(--ui-bg)] [scrollbar-width:thin]">
           {/* Left: 5-View Color Editor + Live Animated Preview */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <span style={{ fontSize: 13, fontWeight: 600, color: '#cbd5e1' }}>
-                5-View Color Canvas (Click to {paintOnClick ? 'Paint' : 'Select'} Region)
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--ui-fg)]/85">
+                5-view canvas (click to {paintOnClick ? 'paint' : 'select'})
               </span>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--ui-fg)]/80">
                 <input
                   type="checkbox"
                   checked={paintOnClick}
                   onChange={(e) => setPaintOnClick(e.target.checked)}
+                  className="accent-[var(--ui-accent)]"
                 />
                 Paint on click
               </label>
             </div>
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
-                gap: 10,
-              }}
-            >
+            <div className="grid grid-cols-3 gap-2.5">
               {VIEW_LABELS.map(({ key, label }) => (
                 <div
                   key={key}
-                  style={{
-                    backgroundColor: '#1e293b',
-                    border: '1px solid rgba(148, 163, 184, 0.2)',
-                    borderRadius: 10,
-                    padding: 8,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
+                  className="flex flex-col items-center gap-1.5 border-2 border-[var(--ui-fg)]/20 bg-[var(--ui-bg)] p-2"
                 >
                   <canvas
                     ref={(el) => {
@@ -360,102 +304,60 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onCl
                     width={128}
                     height={128}
                     onClick={(e) => void handleViewClick(key, e)}
-                    style={{
-                      width: 112,
-                      height: 112,
-                      imageRendering: 'pixelated',
-                      cursor: 'crosshair',
-                      backgroundColor: 'rgba(15, 23, 42, 0.7)',
-                      borderRadius: 6,
-                    }}
+                    className="h-24 w-24 cursor-crosshair border border-[var(--ui-fg)]/15 bg-[var(--ui-fg)]/5 [image-rendering:pixelated]"
                   />
-                  <span style={{ fontSize: 11, fontWeight: 600, color: '#94a3b8' }}>
-                    {label} View
+                  <span className="text-[11px] font-medium text-[var(--ui-fg)]/70">
+                    {label} view
                   </span>
                 </div>
               ))}
 
               {/* Live Animated Preview in 6th grid cell */}
-              <div
-                style={{
-                  backgroundColor: '#1e293b',
-                  border: '1px solid rgba(56, 189, 248, 0.35)',
-                  borderRadius: 10,
-                  padding: 8,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 6,
-                }}
-              >
+              <div className="flex flex-col items-center gap-1.5 border-2 border-[var(--ui-accent)] bg-[var(--ui-bg)] p-2">
                 <canvas
                   ref={previewCanvasRef}
                   width={128}
                   height={128}
-                  style={{
-                    width: 112,
-                    height: 112,
-                    imageRendering: 'pixelated',
-                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
-                    borderRadius: 6,
-                  }}
+                  className="h-24 w-24 border border-[var(--ui-fg)]/15 bg-[var(--ui-fg)]/5 [image-rendering:pixelated]"
                 />
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#38bdf8' }}>
-                  Live Strip ({previewAnim} · {previewDir})
+                <span className="text-[11px] font-semibold text-[var(--ui-accent)]">
+                  Live ({previewAnim} · {previewDir})
                 </span>
               </div>
             </div>
 
             {/* Animation & 8-Direction Preview Controls */}
-            <div
-              style={{
-                backgroundColor: '#1e293b',
-                border: '1px solid rgba(148, 163, 184, 0.2)',
-                borderRadius: 10,
-                padding: 12,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-              }}
-            >
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 12, color: '#94a3b8', marginRight: 4 }}>Animation:</span>
+            <div className="flex flex-col gap-2.5 border-2 border-[var(--ui-fg)]/20 bg-[var(--ui-bg)] p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs text-[var(--ui-fg)]/70">Animation:</span>
                 {ANIMATION_STATES.map((anim) => (
                   <button
                     key={anim}
+                    type="button"
                     onClick={() => setPreviewAnim(anim)}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 6,
-                      border: '1px solid rgba(148,163,184,0.25)',
-                      backgroundColor: previewAnim === anim ? '#0284c7' : '#0f172a',
-                      color: '#f8fafc',
-                      fontSize: 12,
-                      cursor: 'pointer',
-                      textTransform: 'capitalize',
-                    }}
+                    className={`cursor-pointer border px-2.5 py-1 text-xs capitalize transition-colors ${
+                      previewAnim === anim
+                        ? 'border-[var(--ui-accent)] bg-[var(--ui-accent)] font-semibold text-[var(--ui-bg)]'
+                        : 'border-[var(--ui-fg)]/25 bg-[var(--ui-fg)]/10 text-[var(--ui-fg)] hover:border-[var(--ui-accent)]'
+                    }`}
                   >
                     {anim}
                   </button>
                 ))}
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 12, color: '#94a3b8', marginRight: 4 }}>Direction:</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs text-[var(--ui-fg)]/70">Direction:</span>
                 {DIRECTIONS_8.map((dir) => (
                   <button
                     key={dir}
+                    type="button"
                     onClick={() => setPreviewDir(dir)}
-                    style={{
-                      padding: '4px 8px',
-                      borderRadius: 6,
-                      border: '1px solid rgba(148,163,184,0.25)',
-                      backgroundColor: previewDir === dir ? '#0284c7' : '#0f172a',
-                      color: '#f8fafc',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
+                    className={`cursor-pointer border px-2 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                      previewDir === dir
+                        ? 'border-[var(--ui-accent)] bg-[var(--ui-accent)] text-[var(--ui-bg)]'
+                        : 'border-[var(--ui-fg)]/25 bg-[var(--ui-fg)]/10 text-[var(--ui-fg)] hover:border-[var(--ui-accent)]'
+                    }`}
                   >
                     {dir}
                   </button>
@@ -464,43 +366,28 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onCl
             </div>
 
             {statusMessage && (
-              <div style={{ fontSize: 12, color: '#38bdf8' }}>{statusMessage}</div>
+              <div className="text-xs text-[var(--ui-accent)]">{statusMessage}</div>
             )}
           </div>
 
           {/* Right: Body Type, Wearables, & Color Palette */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="flex flex-col gap-3">
             {/* Body Style */}
-            <div
-              style={{
-                backgroundColor: '#1e293b',
-                borderRadius: 10,
-                padding: 12,
-                border: '1px solid rgba(148, 163, 184, 0.2)',
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
-                Body Style
+            <div className="border-2 border-[var(--ui-fg)]/20 bg-[var(--ui-bg)] p-3">
+              <div className="mb-2 text-xs font-semibold text-[var(--ui-fg)]/85">
+                Body style
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="flex gap-2">
                 {(['male', 'female'] as BodyType[]).map((bt) => (
                   <button
                     key={bt}
+                    type="button"
                     onClick={() => setDraft((p) => ({ ...p, bodyType: bt }))}
-                    style={{
-                      flex: 1,
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border:
-                        draft.bodyType === bt
-                          ? '1px solid #38bdf8'
-                          : '1px solid rgba(148,163,184,0.2)',
-                      backgroundColor: draft.bodyType === bt ? 'rgba(56,189,248,0.18)' : '#0f172a',
-                      color: '#f8fafc',
-                      fontWeight: 600,
-                      textTransform: 'capitalize',
-                      cursor: 'pointer',
-                    }}
+                    className={`flex-1 cursor-pointer border-2 px-3 py-2 text-xs font-semibold capitalize transition-colors ${
+                      draft.bodyType === bt
+                        ? 'border-[var(--ui-accent)] bg-[var(--ui-accent)] text-[var(--ui-bg)]'
+                        : 'border-[var(--ui-fg)]/25 bg-[var(--ui-fg)]/10 text-[var(--ui-fg)] hover:border-[var(--ui-accent)]'
+                    }`}
                   >
                     {bt}
                   </button>
@@ -509,34 +396,18 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onCl
             </div>
 
             {/* Wearables */}
-            <div
-              style={{
-                backgroundColor: '#1e293b',
-                borderRadius: 10,
-                padding: 12,
-                border: '1px solid rgba(148, 163, 184, 0.2)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#cbd5e1' }}>
-                Wearables & Gear
+            <div className="flex flex-col gap-2.5 border-2 border-[var(--ui-fg)]/20 bg-[var(--ui-bg)] p-3">
+              <div className="text-xs font-semibold text-[var(--ui-fg)]/85">
+                Wearables &amp; gear
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: '#94a3b8' }}>
+              <div className="grid grid-cols-3 gap-2">
+                <label className="flex flex-col gap-1 text-[11px] text-[var(--ui-fg)]/70">
                   Top / Outfit
                   <select
                     value={draft.top}
                     onChange={(e) => setDraft((p) => ({ ...p, top: e.target.value as TopStyle }))}
-                    style={{
-                      backgroundColor: '#0f172a',
-                      color: '#f8fafc',
-                      border: '1px solid rgba(148,163,184,0.3)',
-                      borderRadius: 6,
-                      padding: '6px 8px',
-                    }}
+                    className="border-2 border-[var(--ui-fg)]/25 bg-[var(--ui-bg)] px-2 py-1.5 text-xs text-[var(--ui-fg)] outline-none focus:border-[var(--ui-accent)]"
                   >
                     <option value="tshirt">T-Shirt</option>
                     <option value="hoodie">Hoodie</option>
@@ -544,18 +415,12 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onCl
                   </select>
                 </label>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: '#94a3b8' }}>
+                <label className="flex flex-col gap-1 text-[11px] text-[var(--ui-fg)]/70">
                   Shoes
                   <select
                     value={draft.shoes}
                     onChange={(e) => setDraft((p) => ({ ...p, shoes: e.target.value as ShoeStyle }))}
-                    style={{
-                      backgroundColor: '#0f172a',
-                      color: '#f8fafc',
-                      border: '1px solid rgba(148,163,184,0.3)',
-                      borderRadius: 6,
-                      padding: '6px 8px',
-                    }}
+                    className="border-2 border-[var(--ui-fg)]/25 bg-[var(--ui-bg)] px-2 py-1.5 text-xs text-[var(--ui-fg)] outline-none focus:border-[var(--ui-accent)]"
                   >
                     <option value="sneakers">Sneakers</option>
                     <option value="boots">Boots</option>
@@ -563,20 +428,14 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onCl
                   </select>
                 </label>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: '#94a3b8' }}>
+                <label className="flex flex-col gap-1 text-[11px] text-[var(--ui-fg)]/70">
                   Accessory
                   <select
                     value={draft.accessory}
                     onChange={(e) =>
                       setDraft((p) => ({ ...p, accessory: e.target.value as AccessoryStyle }))
                     }
-                    style={{
-                      backgroundColor: '#0f172a',
-                      color: '#f8fafc',
-                      border: '1px solid rgba(148,163,184,0.3)',
-                      borderRadius: 6,
-                      padding: '6px 8px',
-                    }}
+                    className="border-2 border-[var(--ui-fg)]/25 bg-[var(--ui-bg)] px-2 py-1.5 text-xs text-[var(--ui-fg)] outline-none focus:border-[var(--ui-accent)]"
                   >
                     <option value="none">None</option>
                     <option value="cap">Cap</option>
@@ -589,146 +448,82 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({ onCl
             </div>
 
             {/* Color Region Selector & Palette */}
-            <div
-              style={{
-                backgroundColor: '#1e293b',
-                borderRadius: 10,
-                padding: 12,
-                border: '1px solid rgba(148, 163, 184, 0.2)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#cbd5e1' }}>
-                Color Region
+            <div className="flex flex-col gap-2.5 border-2 border-[var(--ui-fg)]/20 bg-[var(--ui-bg)] p-3">
+              <div className="text-xs font-semibold text-[var(--ui-fg)]/85">
+                Color region
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div className="flex flex-wrap gap-1.5">
                 {REGION_LABELS.map(({ key, label }) => (
                   <button
                     key={key}
+                    type="button"
                     onClick={() => handleSelectRegion(key)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '5px 10px',
-                      borderRadius: 6,
-                      border:
-                        activeRegion === key
-                          ? '1px solid #38bdf8'
-                          : '1px solid rgba(148,163,184,0.2)',
-                      backgroundColor: activeRegion === key ? 'rgba(56,189,248,0.16)' : '#0f172a',
-                      color: '#f8fafc',
-                      fontSize: 12,
-                      cursor: 'pointer',
-                    }}
+                    className={`flex cursor-pointer items-center gap-1.5 border px-2.5 py-1 text-xs transition-colors ${
+                      activeRegion === key
+                        ? 'border-[var(--ui-accent)] bg-[var(--ui-accent)]/15 font-semibold text-[var(--ui-accent)]'
+                        : 'border-[var(--ui-fg)]/20 bg-[var(--ui-fg)]/5 text-[var(--ui-fg)] hover:border-[var(--ui-accent)]'
+                    }`}
                   >
                     <span
-                      style={{
-                        width: 12,
-                        height: 12,
-                        borderRadius: 3,
-                        backgroundColor: draft.colors[key],
-                        border: '1px solid rgba(255,255,255,0.4)',
-                      }}
+                      className="h-3 w-3 border border-[var(--ui-fg)]/40"
+                      style={{ backgroundColor: draft.colors[key] }}
                     />
                     {label}
                   </button>
                 ))}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
+              <div className="mt-1 flex items-center gap-2.5">
                 <input
                   type="color"
                   value={brushColor}
                   onChange={(e) => applyColorToRegion(activeRegion, e.target.value)}
-                  style={{
-                    width: 42,
-                    height: 32,
-                    border: 'none',
-                    borderRadius: 6,
-                    cursor: 'pointer',
-                    backgroundColor: 'transparent',
-                  }}
+                  className="h-8 w-10 cursor-pointer border border-[var(--ui-fg)]/25 bg-transparent p-0"
                 />
-                <span style={{ fontSize: 12, fontFamily: 'monospace', color: '#cbd5e1' }}>
+                <span className="font-mono text-xs text-[var(--ui-fg)]/85">
                   {brushColor.toUpperCase()}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div className="flex flex-wrap gap-1.5">
                 {SWATCH_PALETTES[activeRegion].map((hex) => (
                   <button
                     key={hex}
+                    type="button"
                     onClick={() => applyColorToRegion(activeRegion, hex)}
                     title={hex}
-                    style={{
-                      width: 24,
-                      height: 24,
-                      borderRadius: 6,
-                      backgroundColor: hex,
-                      border:
-                        draft.colors[activeRegion].toLowerCase() === hex.toLowerCase()
-                          ? '2px solid #38bdf8'
-                          : '1px solid rgba(255,255,255,0.25)',
-                      cursor: 'pointer',
-                    }}
+                    className={`h-6 w-6 cursor-pointer ${
+                      draft.colors[activeRegion].toLowerCase() === hex.toLowerCase()
+                        ? 'border-2 border-[var(--ui-accent)]'
+                        : 'border border-[var(--ui-fg)]/25'
+                    }`}
+                    style={{ backgroundColor: hex }}
                   />
                 ))}
               </div>
             </div>
 
             {/* Footer Actions */}
-            <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
-              <button
-                onClick={handleRandomize}
-                style={{
-                  padding: '9px 12px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(148,163,184,0.25)',
-                  backgroundColor: '#1e293b',
-                  color: '#e2e8f0',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: 13,
-                }}
-              >
+            <div className="mt-auto flex gap-2">
+              <button type="button" onClick={handleRandomize} className={PIXEL_BTN_SMALL}>
                 Randomize
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setDraft({ ...DEFAULT_APPEARANCE, colors: { ...DEFAULT_APPEARANCE.colors } });
                   setBrushColor(DEFAULT_APPEARANCE.colors[activeRegion]);
                 }}
-                style={{
-                  padding: '9px 12px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(148,163,184,0.25)',
-                  backgroundColor: '#1e293b',
-                  color: '#e2e8f0',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: 13,
-                }}
+                className={PIXEL_BTN_SMALL}
               >
                 Reset
               </button>
               <button
+                type="button"
                 onClick={() => void handleSave()}
                 disabled={isSaving}
-                style={{
-                  flex: 1,
-                  padding: '9px 16px',
-                  borderRadius: 8,
-                  border: 'none',
-                  backgroundColor: '#0284c7',
-                  color: '#ffffff',
-                  cursor: isSaving ? 'wait' : 'pointer',
-                  fontWeight: 700,
-                  fontSize: 13,
-                }}
+                className={`${PIXEL_BTN_SMALL_PRIMARY} flex-1`}
               >
                 {isSaving ? 'Saving...' : 'Save & Apply'}
               </button>
