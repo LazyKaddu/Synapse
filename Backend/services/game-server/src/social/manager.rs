@@ -77,6 +77,16 @@ impl SocialManager {
         self.find_online_player(query).is_some()
     }
 
+    pub async fn is_friend(&self, user_id: &str, target_user_id: &str) -> bool {
+        if let Ok(friendships) = self.chat_repo.list_friends(user_id).await {
+            return friendships.iter().any(|f| {
+                (f.user_a_id == user_id && f.user_b_id == target_user_id)
+                    || (f.user_b_id == user_id && f.user_a_id == target_user_id)
+            });
+        }
+        false
+    }
+
     pub fn find_online_player(&self, query: &str) -> Option<OnlinePlayer> {
         if let Some(player) = self.online_players.get(query) {
             return Some(player.clone());

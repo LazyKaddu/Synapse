@@ -287,3 +287,91 @@ fn test_remote_players_included_in_nearby_candidates_and_pruned() {
     let _ = std::mem::size_of::<ClientBinaryPacket>();
 }
 
+#[test]
+fn test_spatial_pubsub_fanout_world_prefab_and_character_action() {
+    let grid_b = SpatialGrid::new();
+    let chunk_size = 1024.0;
+    let (p2, mut p2_rx) = make_session(2, WorldPos::new(200.0, 200.0), chunk_size);
+    grid_b.insert_player(p2);
+
+    let prefab = synapse_protocol::WorldPrefabDto {
+        id: "11111111-1111-1111-1111-111111111111".to_string(),
+        prefab_id: Some(7),
+        account_id: 42,
+        name: "camp_tent".to_string(),
+        chunk_x: 0,
+        chunk_y: 0,
+        world_x: 150.0,
+        world_y: 160.0,
+        anchor_z: 0,
+        payload_base64: "AAAA".to_string(),
+        created_at: "2026-12-03T00:00:00Z".to_string(),
+    };
+
+    let placed_event = SpatialPubSubEvent::WorldPrefabPlaced {
+        origin_pod_id: "pod-a".to_string(),
+        chunk_x: 0,
+        chunk_y: 0,
+        prefab: prefab.clone(),
+    };
+    let placed_json = serde_json::to_string(&placed_event).unwrap();
+
+    // Self-echo ignored on pod-a
+    handle_spatial_pubsub_payload("pod-a", &grid_b, &placed_json);
+    assert!(p2_rx.try_recv().is_err());
+
+    // Delivered on pod-b
+    handle_spatial_pubsub_payload("pod-b", &grid_b, &placed_json);
+    match p2_rx.try_recv().expect("p2 WorldPrefabPlaced") {
+        OutgoingMessage::Text(txt) => {
+            let parsed: SocialMessage = serde_json::from_str(&txt).unwrap();
+            assert_eq!(parsed, SocialMessage::WorldPrefabPlaced { prefab });
+        }
+        _ => panic!("Expected text WorldPrefabPlaced"),
+    }
+
+    let removed_event = SpatialPubSubEvent::WorldPrefabRemoved {
+        origin_pod_id: "pod-a".to_string(),
+        chunk_x: 0,
+        chunk_y: 0,
+        id: "11111111-1111-1111-1111-111111111111".to_string(),
+    };
+    let removed_json = serde_json::to_string(&removed_event).unwrap();
+    handle_spatial_pubsub_payload("pod-b", &grid_b, &removed_json);
+    match p2_rx.try_recv().expect("p2 WorldPrefabRemoved") {
+        OutgoingMessage::Text(txt) => {
+            let parsed: SocialMessage = serde_json::from_str(&txt).unwrap();
+            assert_eq!(
+                parsed,
+                SocialMessage::WorldPrefabRemoved {
+                    id: "11111111-1111-1111-1111-111111111111".to_string()
+                }
+            );
+        }
+        _ => panic!("Expected text WorldPrefabRemoved"),
+    }
+
+    let action_event = SpatialPubSubEvent::CharacterActionBroadcast {
+        origin_pod_id: "pod-a".to_string(),
+        chunk_x: 0,
+        chunk_y: 0,
+        character_id: 1,
+        action_id: 2,
+    };
+    let action_json = serde_json::to_string(&action_event).unwrap();
+    handle_spatial_pubsub_payload("pod-b", &grid_b, &action_json);
+    match p2_rx.try_recv().expect("p2 CharacterActionBroadcast") {
+        OutgoingMessage::Text(txt) => {
+            let parsed: SocialMessage = serde_json::from_str(&txt).unwrap();
+            assert_eq!(
+                parsed,
+                SocialMessage::CharacterActionBroadcast {
+                    character_id: 1,
+                    action_id: 2
+                }
+            );
+        }
+        _ => panic!("Expected text CharacterActionBroadcast"),
+    }
+}
+

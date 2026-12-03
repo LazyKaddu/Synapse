@@ -17,7 +17,8 @@ use synapse_protocol::SocialMessage;
 use synapse_spatial::{CollisionEngine, WorldNoise};
 use synapse_storage::{
     CharacterRepository, ChatRepository, DbRouter, PgCharacterRepository, PgChatRepository,
-    RedisPresenceManager, RedisPubSubBus, RedisStateCache,
+    PgWorldPrefabRepository, RedisPresenceManager, RedisPubSubBus, RedisStateCache,
+    WorldPrefabRepository,
 };
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use uuid::Uuid;
@@ -51,10 +52,12 @@ async fn main() -> anyhow::Result<()> {
     let character_repo: Arc<dyn CharacterRepository> =
         Arc::new(PgCharacterRepository::new(router.clone()));
     let chat_repo: Arc<dyn ChatRepository> = Arc::new(PgChatRepository::new(router.clone()));
+    let world_prefab_repo: Arc<dyn WorldPrefabRepository> =
+        Arc::new(PgWorldPrefabRepository::new(router.clone()));
 
     // 3. Redis Connections (State cache, Global presence & Pub/Sub)
     let primary_redis = redis::Client::open(config.redis.primary_url.as_str())?;
-    let primary_conn = redis::aio::ConnectionManager::new(primary_redis).await?;
+    let primary_conn = redis::aio::ConnectionManager::new(primary_redis.clone()).await?;
     let cache = RedisStateCache::new(primary_conn);
 
     let global_redis = redis::Client::open(config.redis.global_presence_url.as_str())?;
@@ -98,8 +101,10 @@ async fn main() -> anyhow::Result<()> {
         presence: presence.clone(),
         livekit: livekit.clone(),
         character_repo: character_repo.clone(),
+        world_prefab_repo: world_prefab_repo.clone(),
         social: social.clone(),
         pubsub: Some(pubsub_ctx.clone()),
+        primary_redis: Some(primary_redis),
     };
 
     // 6. Spawn Background Tasks
