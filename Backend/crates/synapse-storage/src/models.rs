@@ -103,3 +103,19 @@ pub struct ChatMessageRecord {
     pub created_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, PartialEq)]
+pub struct WorldPrefabRecord {
+    pub id: uuid::Uuid,
+    pub prefab_id: Option<i64>,
+    pub account_id: i64,
+    pub shard_id: i32,
+    pub name: String,
+    pub chunk_x: i32,
+    pub chunk_y: i32,
+    pub world_x: f32,
+    pub world_y: f32,
+    pub anchor_z: i16,
+    pub payload: Vec<u8>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+

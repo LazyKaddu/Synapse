@@ -5,7 +5,7 @@ pub mod router;
 
 pub use models::{
     Account, Character, ChatGroupMemberRecord, ChatGroupRecord, ChatMessageRecord,
-    FriendRequestRecord, FriendshipRecord, InventoryItem, PrefabRecord,
+    FriendRequestRecord, FriendshipRecord, InventoryItem, PrefabRecord, WorldPrefabRecord,
 };
 pub use redis::{
     calls_topic, social_topic, spatial_topic, InMemoryPubSubBus, PubSubPublisher,
@@ -15,6 +15,7 @@ pub use redis::{
 pub use repositories::{
     AccountRepository, CharacterRepository, ChatRepository, InMemoryChatRepository,
     InventoryRepository, PgAccountRepository, PgCharacterRepository, PgChatRepository,
-    PgInventoryRepository, PgPrefabRepository, PrefabRepository,
+    PgInventoryRepository, PgPrefabRepository, PgWorldPrefabRepository, PrefabRepository,
+    WorldPrefabRepository,
 };
 pub use router::{DbRouter, PgLsn, QueryIntent, ReadConsistency, WriteTracker, WriteWatermark};
