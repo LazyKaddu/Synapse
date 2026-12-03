@@ -1,10 +1,58 @@
 // LiveKit WebRTC room connection handlers for voice chat
 
-import { Room, RoomEvent, RemoteParticipant, LocalParticipant, Track, TrackPublication, ConnectionState } from 'livekit-client';
-import { gameSocket } from './socket';
-import { OpCode, VoiceJoinPacket, VoiceSpeakingPacket } from './opcodes';
-import { useAuthStore } from '../store/authStore';
-import { useGameStore } from '../store/gameStore';
+import type { VoiceJoinMessage, VoiceSetTracksMessage } from '../types/protocol.ts';
+
+interface LiveKitTrackPublication {
+  kind: string;
+  isMuted?: boolean;
+  setSubscribed?: (subscribed: boolean) => void;
+}
+
+interface LiveKitTrack {
+  kind: string;
+  attach: () => HTMLMediaElement;
+  detach: () => HTMLMediaElement[];
+}
+
+interface LiveKitParticipant {
+  sid?: string;
+  identity: string;
+  audioTrackPublications?: Map<string, LiveKitTrackPublication>;
+  getTrackPublication?: (kind: string) => LiveKitTrackPublication | undefined;
+  setMicrophoneEnabled?: (enabled: boolean) => Promise<void>;
+}
+
+interface LiveKitRoom {
+  connectionState: string;
+  localParticipant: LiveKitParticipant;
+  remoteParticipants: Map<string, LiveKitParticipant>;
+  connect: (url: string, token: string, opts?: { autoSubscribe?: boolean }) => Promise<void>;
+  disconnect: () => Promise<void>;
+  on: (event: string, listener: (...args: any[]) => void) => void;
+}
+
+interface LiveKitModule {
+  Room: new (opts?: { adaptiveStream?: boolean; dynacast?: boolean }) => LiveKitRoom;
+  RoomEvent: {
+    ConnectionStateChanged: string;
+    ParticipantConnected: string;
+    ParticipantDisconnected: string;
+    TrackSubscribed: string;
+    TrackUnsubscribed: string;
+    LocalTrackPublished: string;
+  };
+  Track: {
+    Kind: {
+      Audio: string;
+    };
+  };
+  ConnectionState: {
+    Connected: string;
+    Disconnected: string;
+  };
+}
+
+const LIVEKIT_MODULE = 'livekit-client';
 
 interface VoiceConfig {
   url: string;
@@ -21,9 +69,10 @@ interface ParticipantVoiceState {
 }
 
 class VoiceManager {
-  private room: Room | null = null;
+  private room: LiveKitRoom | null = null;
+  private livekit: LiveKitModule | null = null;
   private config: VoiceConfig | null = null;
-  private localParticipant: LocalParticipant | null = null;
+  private localParticipant: LiveKitParticipant | null = null;
   private participantStates: Map<string, ParticipantVoiceState> = new Map();
   private isConnecting = false;
   private audioContext: AudioContext | null = null;
@@ -31,6 +80,7 @@ class VoiceManager {
   private mediaStream: MediaStream | null = null;
   private volumeCheckInterval: ReturnType<typeof setInterval> | null = null;
   private handlers: Map<string, Set<Function>> = new Map();
+  private subscribedIdentities: Set<string> | null = null;
 
   // Event types
   static readonly EVENTS = {
@@ -45,7 +95,12 @@ class VoiceManager {
   } as const;
 
   async connect(config: VoiceConfig): Promise<void> {
-    if (this.isConnecting || (this.room && this.room.connectionState === ConnectionState.Connected)) {
+    if (
+      this.isConnecting ||
+      (this.room &&
+        this.livekit &&
+        this.room.connectionState === this.livekit.ConnectionState.Connected)
+    ) {
       return;
     }
 
@@ -53,6 +108,9 @@ class VoiceManager {
     this.isConnecting = true;
 
     try {
+      const livekit = (await import(/* @vite-ignore */ LIVEKIT_MODULE)) as LiveKitModule;
+      this.livekit = livekit;
+
       // Request microphone permission
       this.mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -69,12 +127,12 @@ class VoiceManager {
       this.setupAudioAnalysis();
 
       // Create LiveKit room
-      this.room = new Room({
+      this.room = new livekit.Room({
         adaptiveStream: true,
         dynacast: true,
       });
 
-      this.setupRoomListeners();
+      this.setupRoomListeners(livekit);
 
       // Connect to room
       await this.room.connect(config.url, config.token, {
@@ -88,6 +146,11 @@ class VoiceManager {
 
       // Notify server we joined voice
       this.notifyServerVoiceJoin(true);
+
+      // Apply any pending VOICE_SET_TRACKS subscriptions
+      if (this.subscribedIdentities) {
+        this.applyTrackSubscriptions();
+      }
 
       // Start volume monitoring
       this.startVolumeMonitoring();
@@ -109,43 +172,45 @@ class VoiceManager {
     source.connect(this.analyser);
   }
 
-  private setupRoomListeners(): void {
+  private setupRoomListeners(livekit: LiveKitModule): void {
     if (!this.room) return;
 
-    // Connection state changes
-    this.room.on(RoomEvent.ConnectionStateChanged, (state) => {
-      if (state === ConnectionState.Disconnected) {
+    this.room.on(livekit.RoomEvent.ConnectionStateChanged, (state: string) => {
+      if (state === livekit.ConnectionState.Disconnected) {
         this.handleDisconnect();
       }
     });
 
-    // Participant events
-    this.room.on(RoomEvent.ParticipantConnected, (participant) => {
+    this.room.on(livekit.RoomEvent.ParticipantConnected, (participant: LiveKitParticipant) => {
       this.handleParticipantJoined(participant);
     });
 
-    this.room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+    this.room.on(livekit.RoomEvent.ParticipantDisconnected, (participant: LiveKitParticipant) => {
       this.handleParticipantLeft(participant);
     });
 
-    // Track events
-    this.room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-      this.handleTrackSubscribed(track, participant);
-    });
+    this.room.on(
+      livekit.RoomEvent.TrackSubscribed,
+      (track: LiveKitTrack, _publication: LiveKitTrackPublication, participant: LiveKitParticipant) => {
+        this.handleTrackSubscribed(track, participant);
+      }
+    );
 
-    this.room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
-      this.handleTrackUnsubscribed(track, participant);
-    });
+    this.room.on(
+      livekit.RoomEvent.TrackUnsubscribed,
+      (track: LiveKitTrack, _publication: LiveKitTrackPublication, _participant: LiveKitParticipant) => {
+        this.handleTrackUnsubscribed(track);
+      }
+    );
 
-    // Local track events
-    this.room.on(RoomEvent.LocalTrackPublished, (publication) => {
-      if (publication.kind === Track.Kind.Audio) {
+    this.room.on(livekit.RoomEvent.LocalTrackPublished, (publication: LiveKitTrackPublication) => {
+      if (publication.kind === livekit.Track.Kind.Audio) {
         console.log('[VoiceManager] Local audio published');
       }
     });
   }
 
-  private handleParticipantJoined(participant: RemoteParticipant): void {
+  private handleParticipantJoined(participant: LiveKitParticipant): void {
     const state: ParticipantVoiceState = {
       participantId: participant.sid || participant.identity,
       identity: participant.identity,
@@ -155,22 +220,32 @@ class VoiceManager {
     };
     this.participantStates.set(state.participantId, state);
 
+    if (this.subscribedIdentities && participant.audioTrackPublications) {
+      const shouldSubscribe = this.subscribedIdentities.has(participant.identity);
+      participant.audioTrackPublications.forEach((publication) => {
+        publication.setSubscribed?.(shouldSubscribe);
+      });
+    }
+
     this.emit(VoiceManager.EVENTS.PARTICIPANT_JOINED, { participant, state });
   }
 
-  private handleParticipantLeft(participant: RemoteParticipant): void {
+  private handleParticipantLeft(participant: LiveKitParticipant): void {
     const participantId = participant.sid || participant.identity;
     this.participantStates.delete(participantId);
 
-    this.emit(VoiceManager.EVENTS.PARTICIPANT_LEFT, { participantId, identity: participant.identity });
+    this.emit(VoiceManager.EVENTS.PARTICIPANT_LEFT, {
+      participantId,
+      identity: participant.identity,
+    });
   }
 
-  private handleTrackSubscribed(track: Track, participant: RemoteParticipant): void {
-    if (track.kind === Track.Kind.Audio) {
+  private handleTrackSubscribed(track: LiveKitTrack, participant: LiveKitParticipant): void {
+    const audioKind = this.livekit?.Track.Kind.Audio ?? 'audio';
+    if (track.kind === audioKind) {
       const participantId = participant.sid || participant.identity;
       const state = this.participantStates.get(participantId);
-      if (state) {
-        // Attach audio element for playback
+      if (state && typeof document !== 'undefined') {
         const audioElement = track.attach();
         audioElement.volume = 1.0;
         document.body.appendChild(audioElement);
@@ -179,33 +254,29 @@ class VoiceManager {
     }
   }
 
-  private handleTrackUnsubscribed(track: Track, participant: RemoteParticipant): void {
-    if (track.kind === Track.Kind.Audio) {
+  private handleTrackUnsubscribed(track: LiveKitTrack): void {
+    const audioKind = this.livekit?.Track.Kind.Audio ?? 'audio';
+    if (track.kind === audioKind) {
       track.detach().forEach((element) => element.remove());
     }
   }
 
   private startVolumeMonitoring(): void {
-    // Monitor local audio level
     this.volumeCheckInterval = setInterval(() => {
       if (this.analyser && this.localParticipant) {
         const dataArray = new Uint8Array(this.analyser.frequencyBinCount);
         this.analyser.getByteFrequencyData(dataArray);
-        
-        // Calculate average volume (0-1)
+
         const sum = dataArray.reduce((acc, val) => acc + val, 0);
         const average = sum / dataArray.length;
         const normalizedVolume = Math.min(average / 128, 1);
 
-        // Emit local audio level for UI visualization
         this.emit(VoiceManager.EVENTS.LOCAL_AUDIO_LEVEL, { volume: normalizedVolume });
 
-        // Send speaking state to server if threshold crossed
         const speaking = normalizedVolume > 0.05;
         this.updateLocalSpeakingState(speaking, normalizedVolume);
       }
 
-      // Update remote participant volumes from server events
       this.participantStates.forEach((state, id) => {
         if (id !== this.localParticipant?.sid) {
           this.emit(VoiceManager.EVENTS.VOLUME_CHANGE, {
@@ -215,13 +286,17 @@ class VoiceManager {
           });
         }
       });
-    }, 100); // 10 FPS for volume updates
+    }, 100);
   }
 
   private updateLocalSpeakingState(speaking: boolean, volume: number): void {
     const currentState = this.participantStates.get(this.localParticipant?.sid || '');
-    if (currentState && currentState.speaking === speaking && Math.abs(currentState.volume - volume) < 0.05) {
-      return; // No significant change
+    if (
+      currentState &&
+      currentState.speaking === speaking &&
+      Math.abs(currentState.volume - volume) < 0.05
+    ) {
+      return;
     }
 
     if (this.localParticipant) {
@@ -235,87 +310,71 @@ class VoiceManager {
       };
       this.participantStates.set(participantId, state);
 
-      // Notify server
-      this.sendSpeakingState(speaking, volume);
-
       this.emit(VoiceManager.EVENTS.SPEAKING_CHANGE, { participantId, speaking, volume });
     }
   }
 
-  private sendSpeakingState(speaking: boolean, volume: number): void {
-    if (!gameSocket.isConnected) return;
-
-    // Send via WebSocket binary protocol
-    const packet = gameSocket.packetBuilder.buildVoiceSpeaking(
-      this.localParticipant?.identity || '',
-      speaking,
-      volume
-    );
-    gameSocket.send(packet).catch(console.error);
-  }
-
   private notifyServerVoiceJoin(joining: boolean): void {
-    if (!gameSocket.isConnected || !this.config) return;
-
-    const opcode = joining ? OpCode.VOICE_JOIN : OpCode.VOICE_LEAVE;
-    // This would need a proper packet builder method
-    console.log(`[VoiceManager] Notify server: voice ${joining ? 'join' : 'leave'}`);
+    if (!this.config) return;
+    console.log(`[VoiceManager] Voice ${joining ? 'joined' : 'left'} (${this.config.url})`);
   }
 
-  // Handle incoming voice speaking packets from server
-  handleServerVoiceSpeaking(packet: VoiceSpeakingPacket): void {
-    const state = this.participantStates.get(packet.entityId);
-    if (state) {
-      state.speaking = packet.speaking;
-      state.volume = packet.volume;
-      state.audioLevel = packet.volume;
+  // Handle incoming VOICE_JOIN message from game server
+  handleServerVoiceJoin(message: VoiceJoinMessage): void {
+    if (!message.sfu_url || !message.token) return;
+    if (
+      this.config?.url === message.sfu_url &&
+      this.config?.token === message.token &&
+      (this.connected || this.isConnecting)
+    ) {
+      return;
+    }
 
-      this.emit(VoiceManager.EVENTS.SPEAKING_CHANGE, {
-        participantId: packet.entityId,
-        speaking: packet.speaking,
-        volume: packet.volume,
+    this.connect({
+      url: message.sfu_url,
+      token: message.token,
+      roomName: message.sfu_url,
+    }).catch(console.error);
+  }
+
+  // Handle incoming VOICE_SET_TRACKS message from game server
+  handleServerVoiceSetTracks(message: VoiceSetTracksMessage): void {
+    this.subscribedIdentities = new Set(message.subscribe_to);
+    this.applyTrackSubscriptions();
+  }
+
+  private applyTrackSubscriptions(): void {
+    if (!this.room || !this.subscribedIdentities) return;
+
+    this.room.remoteParticipants.forEach((participant) => {
+      const shouldSubscribe = this.subscribedIdentities!.has(participant.identity);
+      participant.audioTrackPublications?.forEach((publication) => {
+        publication.setSubscribed?.(shouldSubscribe);
       });
-    }
-  }
-
-  // Handle incoming voice join packets from server
-  handleServerVoiceJoin(packet: VoiceJoinPacket): void {
-    // Server tells us to join a voice room
-    if (this.config && packet.roomId !== this.config.roomName) {
-      this.connect({
-        url: packet.roomId, // This would be the LiveKit URL
-        token: packet.token,
-        roomName: packet.roomId,
-      }).catch(console.error);
-    }
+    });
   }
 
   // Toggle mute
   async setMuted(muted: boolean): Promise<void> {
-    if (this.localParticipant) {
-      const audioPub = this.localParticipant.getTrackPublication(Track.Kind.Audio);
-      if (audioPub) {
-        await audioPub.mute(muted);
-      }
+    if (this.localParticipant?.setMicrophoneEnabled) {
+      await this.localParticipant.setMicrophoneEnabled(!muted);
     }
   }
 
   isMuted(): boolean {
-    const audioPub = this.localParticipant?.getTrackPublication(Track.Kind.Audio);
-    return audioPub?.muted ?? false;
+    const audioKind = this.livekit?.Track.Kind.Audio ?? 'audio';
+    const audioPub = this.localParticipant?.getTrackPublication?.(audioKind);
+    return audioPub?.isMuted ?? false;
   }
 
-  // Get all participant voice states
   getParticipantStates(): ParticipantVoiceState[] {
     return Array.from(this.participantStates.values());
   }
 
-  // Get specific participant state
   getParticipantState(participantId: string): ParticipantVoiceState | undefined {
     return this.participantStates.get(participantId);
   }
 
-  // Disconnect from voice
   async disconnect(): Promise<void> {
     this.stopVolumeMonitoring();
 
@@ -356,7 +415,6 @@ class VoiceManager {
     this.emit(VoiceManager.EVENTS.DISCONNECTED, {});
   }
 
-  // Event emitter pattern
   on(event: string, handler: Function): () => void {
     if (!this.handlers.has(event)) {
       this.handlers.set(event, new Set());
@@ -379,54 +437,18 @@ class VoiceManager {
     });
   }
 
-  // Check if connected
   get connected(): boolean {
-    return this.room?.connectionState === ConnectionState.Connected;
+    return Boolean(
+      this.room &&
+        this.livekit &&
+        this.room.connectionState === this.livekit.ConnectionState.Connected
+    );
   }
 
-  get connectionState(): ConnectionState {
-    return this.room?.connectionState ?? ConnectionState.Disconnected;
-  }
-}
-
-// Extend PacketBuilder for voice packets
-declare module './binary' {
-  interface PacketBuilder {
-    buildVoiceSpeaking(entityId: string, speaking: boolean, volume: number): Uint8Array;
+  get connectionState(): string {
+    return this.room?.connectionState ?? 'disconnected';
   }
 }
 
-// Add voice packet builder method
-import { PacketBuilder } from './binary';
-
-PacketBuilder.prototype.buildVoiceSpeaking = function(
-  entityId: string,
-  speaking: boolean,
-  volume: number
-): Uint8Array {
-  const entityIdBytes = new TextEncoder().encode(entityId);
-  const payload = new Uint8Array(2 + entityIdBytes.length + 1 + 4);
-  let offset = 0;
-  payload[offset++] = entityIdBytes.length;
-  payload.set(entityIdBytes, offset);
-  offset += entityIdBytes.length;
-  payload[offset++] = speaking ? 1 : 0;
-  const view = new DataView(payload.buffer, offset, 4);
-  view.setFloat32(0, volume, true);
-
-  const header = this.writeHeader(OpCode.VOICE_SPEAKING, payload.length);
-  return this.concat([header, payload]);
-};
-
-// Export singleton
 export const voiceManager = new VoiceManager();
 export default voiceManager;
-
-// Type extensions for LiveKit events
-declare module 'livekit-client' {
-  interface RoomEvent {
-    'voice:speaking_change': [data: { participantId: string; speaking: boolean; volume: number }];
-    'voice:volume_change': [data: { participantId: string; volume: number; speaking: boolean }];
-    'voice:local_audio_level': [data: { volume: number }];
-  }
-}

@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useEffect, useMemo, useState } from 'react';
+import { authService } from '../../api/auth.ts';
 import type { CharacterAppearance } from '../../engine/character/characterTypes.ts';
 import { useAuthStore } from '../../store/authStore.ts';
 import { useCharacterAppearanceStore } from '../../store/characterAppearanceStore.ts';
@@ -36,6 +37,7 @@ export default function Home({ onStartGame }: HomeProps): JSX.Element {
 
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [startingGame, setStartingGame] = useState(false);
   const [livePreviewAppearance, setLivePreviewAppearance] =
     useState<CharacterAppearance | null>(null);
 
@@ -51,10 +53,51 @@ export default function Home({ onStartGame }: HomeProps): JSX.Element {
     []
   );
 
+  const handleStartGame = useCallback(async () => {
+    if (startingGame) return;
+
+    const authState = useAuthStore.getState();
+    if (!authState.isAuthenticated || !authState.accessToken) {
+      onStartGame();
+      return;
+    }
+
+    setStartingGame(true);
+    try {
+      let character = authState.selectedCharacter;
+      if (!character) {
+        let chars = authState.characters;
+        if (!chars || chars.length === 0) {
+          chars = await authService.fetchCharacters();
+        }
+        if (chars.length > 0) {
+          character = chars[0];
+        } else {
+          const fallbackName =
+            authState.username || authState.email?.split('@')[0] || 'Explorer';
+          character = await authService.createCharacter({
+            name: fallbackName,
+            classId: 0,
+          });
+        }
+        authState.setSelectedCharacter(character);
+      }
+
+      if (character?.id) {
+        await authService.joinWorld(character.id);
+      }
+    } catch (err) {
+      console.warn('Online world join failed, falling back to local mode:', err);
+    } finally {
+      setStartingGame(false);
+      onStartGame();
+    }
+  }, [onStartGame, startingGame]);
+
   const activateMenuItem = useCallback(
     (id: MenuItem['id']) => {
       if (id === 'start') {
-        onStartGame();
+        void handleStartGame();
       } else if (id === 'character') {
         setActiveModal('character');
       } else if (id === 'contact') {
@@ -63,7 +106,7 @@ export default function Home({ onStartGame }: HomeProps): JSX.Element {
         setActiveModal('about');
       }
     },
-    [onStartGame]
+    [handleStartGame]
   );
 
   // Keyboard navigation on the title menu when no modal is open

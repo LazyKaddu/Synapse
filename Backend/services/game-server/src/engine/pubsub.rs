@@ -4,7 +4,7 @@ use crate::social::SocialManager;
 use futures_util::StreamExt;
 use std::sync::Arc;
 use std::time::Duration;
-use synapse_protocol::ServerBinaryPacket;
+use synapse_protocol::{ServerBinaryPacket, SocialMessage};
 use synapse_spatial::{ChunkCoord, WorldPos};
 use synapse_storage::{
     social_topic, spatial_topic, PubSubPublisher, RedisPubSubBus, SocialPubSubEvent,
@@ -123,6 +123,63 @@ pub fn handle_spatial_pubsub_payload(local_pod_id: &str, grid: &SpatialGrid, pay
             for sub_id in subscribers {
                 if let Some(sub_session) = grid.sessions.get(&sub_id) {
                     sub_session.send(OutgoingMessage::Binary(bytes.clone()));
+                }
+            }
+        }
+        SpatialPubSubEvent::WorldPrefabPlaced {
+            chunk_x,
+            chunk_y,
+            prefab,
+            ..
+        } => {
+            let chunk = ChunkCoord::new(chunk_x, chunk_y);
+            let msg = SocialMessage::WorldPrefabPlaced { prefab };
+            if let Ok(json) = serde_json::to_string(&msg) {
+                let subscribers = grid.get_chunk_subscribers(chunk);
+                for sub_id in subscribers {
+                    if let Some(sub_session) = grid.sessions.get(&sub_id) {
+                        sub_session.send(OutgoingMessage::Text(json.clone()));
+                    }
+                }
+            }
+        }
+        SpatialPubSubEvent::WorldPrefabRemoved {
+            chunk_x,
+            chunk_y,
+            id,
+            ..
+        } => {
+            let chunk = ChunkCoord::new(chunk_x, chunk_y);
+            let msg = SocialMessage::WorldPrefabRemoved { id };
+            if let Ok(json) = serde_json::to_string(&msg) {
+                let subscribers = grid.get_chunk_subscribers(chunk);
+                for sub_id in subscribers {
+                    if let Some(sub_session) = grid.sessions.get(&sub_id) {
+                        sub_session.send(OutgoingMessage::Text(json.clone()));
+                    }
+                }
+            }
+        }
+        SpatialPubSubEvent::CharacterActionBroadcast {
+            chunk_x,
+            chunk_y,
+            character_id,
+            action_id,
+            ..
+        } => {
+            let chunk = ChunkCoord::new(chunk_x, chunk_y);
+            let msg = SocialMessage::CharacterActionBroadcast {
+                character_id,
+                action_id,
+            };
+            if let Ok(json) = serde_json::to_string(&msg) {
+                let subscribers = grid.get_chunk_subscribers(chunk);
+                for sub_id in subscribers {
+                    if sub_id != character_id {
+                        if let Some(sub_session) = grid.sessions.get(&sub_id) {
+                            sub_session.send(OutgoingMessage::Text(json.clone()));
+                        }
+                    }
                 }
             }
         }

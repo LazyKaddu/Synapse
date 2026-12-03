@@ -7,6 +7,7 @@ import {
 } from '../home/HomeModals.tsx';
 import { DirectChatTab } from './DirectChatTab.tsx';
 import { GroupChatTab } from './GroupChatTab.tsx';
+import { ProximityChatTab } from './ProximityChatTab.tsx';
 import { AddFriendTab } from './AddFriendTab.tsx';
 
 export const SocialSidebar: React.FC = () => {
@@ -16,6 +17,7 @@ export const SocialSidebar: React.FC = () => {
   const setActiveTab = useSocialStore((state) => state.setActiveTab);
   const unreadDirect = useSocialStore((state) => state.unreadDirect);
   const unreadGroups = useSocialStore((state) => state.unreadGroups);
+  const unreadProximity = useSocialStore((state) => state.unreadProximity);
   const pendingIncoming = useSocialStore((state) => state.pendingIncoming);
 
   const directUnreadCount = useMemo(() => {
@@ -27,7 +29,8 @@ export const SocialSidebar: React.FC = () => {
   }, [unreadGroups]);
 
   const incomingRequestCount = pendingIncoming.length;
-  const totalUnreadBadge = directUnreadCount + groupUnreadCount + incomingRequestCount;
+  const totalUnreadBadge =
+    directUnreadCount + groupUnreadCount + unreadProximity + incomingRequestCount;
 
   const tabClass = (isActive: boolean) =>
     `${PIXEL_BTN_SMALL} h-9 w-full whitespace-nowrap px-1.5 text-[11px] ${
@@ -100,8 +103,8 @@ export const SocialSidebar: React.FC = () => {
           </button>
         </div>
 
-        {/* 3-Tab Bar */}
-        <div className="grid grid-cols-3 gap-2 border-b-2 border-[var(--ui-fg)]/25 bg-[var(--ui-bg)] px-3 py-2.5">
+        {/* 4-Tab Bar */}
+        <div className="grid grid-cols-4 gap-1.5 border-b-2 border-[var(--ui-fg)]/25 bg-[var(--ui-bg)] px-3 py-2.5">
           <button
             type="button"
             onClick={() => setActiveTab('direct')}
@@ -132,11 +135,25 @@ export const SocialSidebar: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setActiveTab('proximity')}
+            data-active={activeTab === 'proximity'}
+            className={tabClass(activeTab === 'proximity')}
+          >
+            <span>Nearby</span>
+            {unreadProximity > 0 && (
+              <span className="min-w-[16px] bg-[var(--ui-accent)] px-1 text-center font-mono text-[10px] font-semibold tabular-nums text-[var(--ui-bg)]">
+                {unreadProximity}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('add_friend')}
             data-active={activeTab === 'add_friend'}
             className={tabClass(activeTab === 'add_friend')}
           >
-            <span>Add Friend</span>
+            <span>Friends</span>
             {incomingRequestCount > 0 && (
               <span className="min-w-[16px] bg-[var(--ui-accent)] px-1 text-center font-mono text-[10px] font-semibold tabular-nums text-[var(--ui-bg)]">
                 {incomingRequestCount}
@@ -149,6 +166,7 @@ export const SocialSidebar: React.FC = () => {
         <div className="relative flex-1 overflow-hidden bg-[var(--ui-bg)] text-[var(--ui-fg)]">
           {activeTab === 'direct' && <DirectChatTab />}
           {activeTab === 'groups' && <GroupChatTab />}
+          {activeTab === 'proximity' && <ProximityChatTab />}
           {activeTab === 'add_friend' && <AddFriendTab />}
         </div>
       </aside>

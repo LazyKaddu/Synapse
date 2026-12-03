@@ -8,7 +8,7 @@ use axum::{
 use serde::Deserialize;
 use synapse_common::{verify_jwt, AuthClaims, SynapseError};
 use synapse_protocol::{validate_prefab_payload, PrefabSummaryDto};
-use synapse_storage::{repositories::validate_prefab_name, PrefabRecord, PrefabRepository};
+use synapse_storage::{repositories::validate_prefab_name, PrefabRecord};
 
 pub const MAX_PREFAB_BYTES: usize = 1024 * 1024;
 pub const PREFAB_NAME_HEADER: &str = "X-Prefab-Name";

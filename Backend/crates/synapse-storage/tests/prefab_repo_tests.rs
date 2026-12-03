@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
-use synapse_storage::models::PrefabRecord;
+use synapse_storage::models::{PrefabRecord, WorldPrefabRecord};
 use synapse_storage::repositories::prefab::validate_prefab_name;
+use uuid::Uuid;
 
 #[test]
 fn test_prefab_record_fields_and_types() {
@@ -99,4 +100,28 @@ fn test_validate_prefab_name_rejects_names_over_100_chars() {
 
     let padded_over_limit = format!(" {} ", over_limit);
     assert!(validate_prefab_name(&padded_over_limit).is_err());
+}
+
+#[test]
+fn test_world_prefab_record_fields_and_types() {
+    let now: DateTime<Utc> = Utc::now();
+    let id = Uuid::new_v4();
+    let record = WorldPrefabRecord {
+        id,
+        prefab_id: Some(12),
+        account_id: 4092,
+        shard_id: 1,
+        name: "Campfire".to_string(),
+        chunk_x: 3,
+        chunk_y: -2,
+        world_x: 54.5,
+        world_y: -21.25,
+        anchor_z: 1,
+        payload: vec![1, 2, 3],
+        created_at: Some(now),
+    };
+    assert_eq!(record.id, id);
+    assert_eq!(record.prefab_id, Some(12));
+    assert_eq!(record.chunk_x, 3);
+    assert_eq!(record.chunk_y, -2);
 }

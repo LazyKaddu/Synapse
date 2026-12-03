@@ -2,14 +2,22 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginRequest {
-    pub username: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
     pub password: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoginResponse {
-    pub token: String,
+    pub access_token: String,
+    pub refresh_token: String,
     pub account_id: i64,
+    pub username: String,
+    #[serde(default)]
+    pub characters: Vec<CharacterDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +46,7 @@ pub struct UpdateCharacterAppearanceRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateCharacterRequest {
+    #[serde(alias = "name")]
     pub display_name: String,
 }
 

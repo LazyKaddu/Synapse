@@ -6,7 +6,6 @@ use axum::{
 };
 use synapse_common::{create_boarding_pass, verify_jwt};
 use synapse_protocol::{WorldJoinRequest, WorldJoinResponse};
-use synapse_storage::CharacterRepository;
 
 fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
@@ -56,7 +55,16 @@ pub async fn join_world_handler(
     )
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let ws_url = format!("wss://{}.game.com/socket", payload.target_region);
+    let ws_url = std::env::var("GAME_SERVER_WS_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            if state.config.server.environment.eq_ignore_ascii_case("development") {
+                format!("ws://127.0.0.1:{}/socket", state.config.game_server.port)
+            } else {
+                format!("wss://{}.game.com/socket", payload.target_region)
+            }
+        });
 
     Ok(Json(WorldJoinResponse { ws_url, ticket }))
 }

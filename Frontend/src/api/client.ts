@@ -1,6 +1,9 @@
-import { useAuthStore } from '../store/authStore';
+import { useAuthStore } from '../store/authStore.ts';
+import type { WorldJoinResponse } from '../types/protocol.ts';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
+const API_BASE_URL =
+  (import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL ||
+  'http://localhost:8080/api/v1';
 
 export interface ApiResponse<T> {
   data: T;
@@ -109,6 +112,14 @@ class ApiClient {
   async updateCharacterAppearance(characterId: string, appearance: unknown) {
     const response = await this.put<any>(`/characters/${characterId}/appearance`, {
       appearance,
+    });
+    return response.data;
+  }
+
+  async joinWorld(characterId: number | string, targetRegion = 'us-east-1'): Promise<WorldJoinResponse> {
+    const response = await this.post<WorldJoinResponse>('/world/join', {
+      character_id: Number(characterId),
+      target_region: targetRegion,
     });
     return response.data;
   }

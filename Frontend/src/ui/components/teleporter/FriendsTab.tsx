@@ -1,7 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useSocialStore, type FriendDto } from '../../../store/socialStore.ts';
 import { useGameStore } from '../../../store/gameStore.ts';
 import { useTeleportStore } from '../../../store/teleportStore.ts';
+import { gameSocket } from '../../../network/socket.ts';
 import {
   PIXEL_BTN_SMALL,
   PIXEL_BTN_SMALL_PRIMARY,
@@ -24,8 +25,43 @@ const DEMO_FRIEND_COORDS: Record<string, { x: number; y: number }> = {
 
 export const FriendsTab: React.FC<FriendsTabProps> = ({ onTeleport }) => {
   const friends = useSocialStore((state) => state.friends);
+  const friendLocations = useSocialStore((state) => state.friendLocations);
   const players = useGameStore((state) => state.players);
   const showToast = useTeleportStore((state) => state.showToast);
+  const pendingTeleportRef = useRef<{ userId: string; username: string } | null>(null);
+
+  useEffect(() => {
+    if (!gameSocket.isConnected) return;
+
+    for (const friend of friends) {
+      if (friend.is_online) {
+        gameSocket.requestFriendLocation(friend.user_id);
+      }
+    }
+
+    const unsubscribe = gameSocket.onSocial((msg) => {
+      if (
+        msg.type === 'FRIEND_LOCATION_RESPONSE' &&
+        pendingTeleportRef.current?.userId === msg.friend_user_id
+      ) {
+        const target = pendingTeleportRef.current;
+        pendingTeleportRef.current = null;
+        if (msg.is_online && msg.pos_x != null && msg.pos_y != null) {
+          onTeleport(msg.pos_x, msg.pos_y, target.username);
+        } else {
+          showToast(
+            `Cannot teleport to ${target.username}: coordinates unavailable`,
+            'error'
+          );
+        }
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      pendingTeleportRef.current = null;
+    };
+  }, [friends, onTeleport, showToast]);
 
   const sortedFriends = useMemo(() => {
     if (!friends || !Array.isArray(friends)) return [];
@@ -40,6 +76,20 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({ onTeleport }) => {
   const handleFriendTeleport = (friend: FriendDto): void => {
     if (!friend.is_online) {
       showToast(`Cannot teleport to ${friend.username}: player is offline`, 'error');
+      return;
+    }
+
+    if (gameSocket.isConnected) {
+      const cached = friendLocations[friend.user_id];
+      if (cached && cached.is_online && cached.pos_x != null && cached.pos_y != null) {
+        onTeleport(cached.pos_x, cached.pos_y, friend.username);
+        return;
+      }
+      pendingTeleportRef.current = {
+        userId: friend.user_id,
+        username: friend.username,
+      };
+      gameSocket.requestFriendLocation(friend.user_id);
       return;
     }
 
@@ -75,9 +125,14 @@ export const FriendsTab: React.FC<FriendsTabProps> = ({ onTeleport }) => {
         <div className="flex flex-col gap-2.5">
           {sortedFriends.map((friend) => {
             const isOnline = friend.is_online === true;
+            const liveLoc = friendLocations[friend.user_id];
             const playerEntry = players.get(friend.user_id);
             const coord = isOnline
-              ? playerEntry?.position ?? DEMO_FRIEND_COORDS[friend.user_id] ?? { x: 256, y: 192 }
+              ? gameSocket.isConnected
+                ? liveLoc?.is_online && liveLoc.pos_x != null && liveLoc.pos_y != null
+                  ? { x: liveLoc.pos_x, y: liveLoc.pos_y }
+                  : playerEntry?.position ?? null
+                : playerEntry?.position ?? DEMO_FRIEND_COORDS[friend.user_id] ?? { x: 256, y: 192 }
               : null;
 
             const tileX = coord ? Math.floor(coord.x / 64) : null;

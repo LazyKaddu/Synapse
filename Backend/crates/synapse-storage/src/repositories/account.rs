@@ -12,6 +12,12 @@ use synapse_common::{Result, SynapseError};
 pub trait AccountRepository: Send + Sync {
     async fn find_by_id(&self, id: i64, shard_id: i32) -> Result<Option<Account>>;
     async fn find_by_username(&self, username: &str, shard_id: i32) -> Result<Option<Account>>;
+    async fn find_by_email(&self, email: &str, shard_id: i32) -> Result<Option<Account>>;
+    async fn find_by_username_or_email(
+        &self,
+        identifier: &str,
+        shard_id: i32,
+    ) -> Result<Option<Account>>;
     async fn create(
         &self,
         username: &str,
@@ -70,6 +76,44 @@ impl AccountRepository for PgAccountRepository {
             "SELECT id, username, email, password_hash, is_banned, ban_reason, role, shard_id, created_at, last_login_at FROM accounts WHERE username = $1 AND shard_id = $2"
         )
         .bind(username)
+        .bind(shard_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| SynapseError::Database(e.to_string()))?;
+
+        Ok(account)
+    }
+
+    async fn find_by_email(&self, email: &str, shard_id: i32) -> Result<Option<Account>> {
+        let pool = self
+            .router
+            .resolve_pool(QueryIntent::Read(ReadConsistency::Strong), None)
+            .await?;
+        let account = sqlx::query_as::<_, Account>(
+            "SELECT id, username, email, password_hash, is_banned, ban_reason, role, shard_id, created_at, last_login_at FROM accounts WHERE email = $1 AND shard_id = $2"
+        )
+        .bind(email)
+        .bind(shard_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| SynapseError::Database(e.to_string()))?;
+
+        Ok(account)
+    }
+
+    async fn find_by_username_or_email(
+        &self,
+        identifier: &str,
+        shard_id: i32,
+    ) -> Result<Option<Account>> {
+        let pool = self
+            .router
+            .resolve_pool(QueryIntent::Read(ReadConsistency::Strong), None)
+            .await?;
+        let account = sqlx::query_as::<_, Account>(
+            "SELECT id, username, email, password_hash, is_banned, ban_reason, role, shard_id, created_at, last_login_at FROM accounts WHERE (username = $1 OR email = $1) AND shard_id = $2"
+        )
+        .bind(identifier)
         .bind(shard_id)
         .fetch_optional(pool)
         .await

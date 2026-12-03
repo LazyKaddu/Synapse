@@ -23,6 +23,15 @@ export type {
   GroupMemberDto,
   GroupDto,
   ChatMessageDto,
+  WorldPrefabDto,
+  WorldInitMessage,
+  WorldPrefabPlaceMessage,
+  WorldPrefabPlacedMessage,
+  WorldPrefabRemoveMessage,
+  WorldPrefabRemovedMessage,
+  WorldPrefabsSyncMessage,
+  FriendLocationRequestMessage,
+  FriendLocationResponseMessage,
   SocialMessage,
 } from '../types/protocol';
 

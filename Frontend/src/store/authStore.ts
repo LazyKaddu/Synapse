@@ -1,6 +1,35 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import type { Character } from '../types/protocol';
+
+const noopStorage: StateStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+};
+
+function resolveLocalStorage(): StateStorage {
+  try {
+    const storage = (globalThis as { localStorage?: Storage }).localStorage;
+    if (
+      storage &&
+      typeof storage.getItem === 'function' &&
+      typeof storage.setItem === 'function' &&
+      typeof storage.removeItem === 'function'
+    ) {
+      return storage;
+    }
+  } catch {
+    // Ignore unavailable localStorage in Node/SSR
+  }
+  return noopStorage;
+}
+
+const safeLocalStorage: StateStorage = {
+  getItem: (name) => resolveLocalStorage().getItem(name),
+  setItem: (name, value) => resolveLocalStorage().setItem(name, value),
+  removeItem: (name) => resolveLocalStorage().removeItem(name),
+};
 
 interface AuthState {
   // Auth tokens
@@ -18,6 +47,7 @@ interface AuthState {
   
   // Game server connection
   gameServerUrl: string | null;
+  wsTicket: string | null;
   
   // Connection status
   isAuthenticated: boolean;
@@ -34,6 +64,7 @@ interface AuthState {
   removeCharacter: (characterId: string) => void;
   setSelectedCharacter: (character: Character | null) => void;
   setGameServerUrl: (url: string) => void;
+  setWsTicket: (ticket: string | null) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
   logout: () => void;
@@ -49,6 +80,7 @@ const initialState = {
   characters: [],
   selectedCharacter: null,
   gameServerUrl: null,
+  wsTicket: null,
   isAuthenticated: false,
   isLoading: false,
   error: null,
@@ -100,6 +132,9 @@ export const useAuthStore = create<AuthState>()(
       setGameServerUrl: (url) =>
         set({ gameServerUrl: url }),
 
+      setWsTicket: (ticket) =>
+        set({ wsTicket: ticket }),
+
       setLoading: (isLoading) =>
         set({ isLoading }),
 
@@ -118,7 +153,7 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'synapse-auth',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeLocalStorage),
       partialize: (state) => ({
         accessToken: state.accessToken,
         refreshToken: state.refreshToken,
@@ -128,6 +163,7 @@ export const useAuthStore = create<AuthState>()(
         characters: state.characters,
         selectedCharacter: state.selectedCharacter,
         gameServerUrl: state.gameServerUrl,
+        wsTicket: state.wsTicket,
       }),
       onRehydrateStorage: () => (state) => {
         if (state) {
