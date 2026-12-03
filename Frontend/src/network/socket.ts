@@ -9,6 +9,9 @@ import {
 } from './binary.ts';
 import { useSocialStore } from '../store/socialStore.ts';
 import { useCharacterAppearanceStore } from '../store/characterAppearanceStore.ts';
+import { useGameStore } from '../store/gameStore.ts';
+import { usePrefabStore } from '../store/prefabStore.ts';
+import { voiceManager } from './voice.ts';
 import { type CharacterAppearance } from '../engine/character/characterTypes.ts';
 
 export type BinaryPacketCallback = (packet: ServerBinaryPacket) => void;
@@ -54,15 +57,11 @@ export class GameSocketClient {
           } else if (typeof event.data === 'string') {
             try {
               const social = JSON.parse(event.data) as SocialMessage;
+              // Dispatch store updates before notifying listeners so World sees updated seed/prefabs
+              useSocialStore.getState().handleSocialMessage(social);
+              this.dispatchSocialMessage(social);
               for (const listener of this.socialListeners) {
                 listener(social);
-              }
-              // Invoke socialStore directly
-              useSocialStore.getState().handleSocialMessage(social);
-              if (social.type === 'CharacterAppearanceSync') {
-                useCharacterAppearanceStore
-                  .getState()
-                  .setRemoteAppearance(social.character_id, social.appearance);
               }
             } catch (err) {
               console.error('Failed to parse social JSON frame:', err);
@@ -73,6 +72,46 @@ export class GameSocketClient {
         reject(err);
       }
     });
+  }
+
+  private dispatchSocialMessage(social: SocialMessage): void {
+    switch (social.type) {
+      case 'CharacterAppearanceSync':
+        useCharacterAppearanceStore
+          .getState()
+          .setRemoteAppearance(social.character_id, social.appearance);
+        break;
+      case 'WORLD_INIT':
+        useGameStore.getState().setWorldSeed(social.world_seed);
+        useGameStore.getState().setPlayerCoordinates(social.pos_x, social.pos_y);
+        if (
+          social.appearance &&
+          typeof social.appearance === 'object' &&
+          'colors' in social.appearance
+        ) {
+          useCharacterAppearanceStore
+            .getState()
+            .setAppearance(social.appearance as CharacterAppearance);
+        }
+        break;
+      case 'WORLD_PREFABS_SYNC':
+        usePrefabStore.getState().syncWorldPrefabs(social.prefabs);
+        break;
+      case 'WORLD_PREFAB_PLACED':
+        usePrefabStore.getState().upsertPlacedWorldPrefab(social.prefab);
+        break;
+      case 'WORLD_PREFAB_REMOVED':
+        usePrefabStore.getState().removePlacedWorldPrefab(social.id);
+        break;
+      case 'VOICE_JOIN':
+        voiceManager.handleServerVoiceJoin(social);
+        break;
+      case 'VOICE_SET_TRACKS':
+        voiceManager.handleServerVoiceSetTracks(social);
+        break;
+      default:
+        break;
+    }
   }
 
   private notifyConnection(connected: boolean): void {
@@ -195,6 +234,50 @@ export class GameSocketClient {
       target_type: targetType,
       target_id: targetId,
       limit,
+    });
+  }
+
+  sendWorldPrefabPlace(prefab: {
+    prefab_id?: number | null;
+    name: string;
+    world_x: number;
+    world_y: number;
+    anchor_z: number;
+    payload_base64: string;
+  }): void {
+    this.sendSocialJson({
+      type: 'WORLD_PREFAB_PLACE',
+      ...prefab,
+    });
+  }
+
+  sendWorldPrefabRemove(id: string): void {
+    this.sendSocialJson({
+      type: 'WORLD_PREFAB_REMOVE',
+      id,
+    });
+  }
+
+  requestFriendLocation(friendUserId: string): void {
+    this.sendSocialJson({
+      type: 'FRIEND_LOCATION_REQUEST',
+      friend_user_id: friendUserId,
+    });
+  }
+
+  sendPhoneAnswer(callerId: number, targetId: number, accepted: boolean): void {
+    this.sendSocialJson({
+      type: 'PHONE_ANSWER',
+      caller_id: callerId,
+      target_id: targetId,
+      accepted,
+    });
+  }
+
+  sendPhoneHangup(sessionId: string): void {
+    this.sendSocialJson({
+      type: 'PHONE_HANGUP',
+      session_id: sessionId,
     });
   }
 

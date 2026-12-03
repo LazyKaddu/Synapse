@@ -1,10 +1,12 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { GameSocket } from '../network/socket';
-import { OpCode } from '../network/opcodes';
-import { useGameStore } from '../store/gameStore';
-import { useAuthStore } from '../store/authStore';
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { GameSocketClient } from '../network/socket.ts';
+import { voiceManager } from '../network/voice.ts';
+import { useGameStore } from '../store/gameStore.ts';
+import { usePrefabStore } from '../store/prefabStore.ts';
+import { useSocialStore } from '../store/socialStore.ts';
+import type { SocialMessage } from '../types/protocol.ts';
 
-// Mock WebSocket
 class MockWebSocket {
   static CONNECTING = 0;
   static OPEN = 1;
@@ -14,358 +16,232 @@ class MockWebSocket {
   readyState = MockWebSocket.CONNECTING;
   binaryType = 'arraybuffer';
   url: string;
-  onopen: ((event: Event) => void) | null = null;
-  onclose: ((event: CloseEvent) => void) | null = null;
-  onerror: ((event: Event) => void) | null = null;
-  onmessage: ((event: MessageEvent) => void) | null = null;
-  sentData: Uint8Array[] = [];
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: ((err: unknown) => void) | null = null;
+  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null = null;
+  sent: Array<string | ArrayBuffer> = [];
 
   constructor(url: string) {
     this.url = url;
-    // Simulate async connection
-    setTimeout(() => {
+    MockWebSocket.lastInstance = this;
+    queueMicrotask(() => {
       this.readyState = MockWebSocket.OPEN;
-      if (this.onopen) this.onopen(new Event('open'));
-    }, 0);
+      this.onopen?.();
+    });
   }
 
-  send(data: Uint8Array | string) {
-    if (this.readyState === MockWebSocket.OPEN) {
-      this.sentData.push(data instanceof Uint8Array ? data : new TextEncoder().encode(data));
-    } else {
-      throw new Error('WebSocket not open');
-    }
+  static lastInstance: MockWebSocket | null = null;
+
+  send(data: string | ArrayBuffer) {
+    this.sent.push(data);
   }
 
-  close(code = 1000, reason = '') {
+  close() {
     this.readyState = MockWebSocket.CLOSED;
-    if (this.onclose) {
-      this.onclose(new CloseEvent('close', { code, reason, wasClean: true }));
-    }
+    this.onclose?.();
   }
 
-  simulateMessage(data: ArrayBuffer) {
-    if (this.onmessage) {
-      this.onmessage(new MessageEvent('message', { data }));
-    }
-  }
-
-  simulateError() {
-    if (this.onerror) {
-      this.onerror(new Event('error'));
-    }
-  }
-
-  simulateClose(code = 1000, reason = '', wasClean = false) {
-    this.readyState = MockWebSocket.CLOSED;
-    if (this.onclose) {
-      this.onclose(new CloseEvent('close', { code, reason, wasClean }));
-    }
+  simulateJson(payload: unknown) {
+    this.onmessage?.({ data: JSON.stringify(payload) });
   }
 }
 
-// Mock global WebSocket
-vi.stubGlobal('WebSocket', MockWebSocket);
+const originalWebSocket = (globalThis as { WebSocket?: unknown }).WebSocket;
 
-describe('GameSocket', () => {
-  let socket: GameSocket;
-  let mockWs: MockWebSocket;
+describe('GameSocketClient & VoiceManager', () => {
+  let client: GameSocketClient;
 
-  beforeEach(() => {
-    // Reset singleton
-    (GameSocket as any).instance = null;
-    
-    // Reset stores
+  beforeEach(async () => {
+    (globalThis as { WebSocket: unknown }).WebSocket = MockWebSocket;
+    MockWebSocket.lastInstance = null;
+
     useGameStore.setState({
-      connected: false,
-      connecting: false,
-      latency: 0,
-      player: null,
-      playerId: null,
-      currentChunk: null,
-      loadedChunks: new Set(),
-      entities: new Map(),
-      players: new Map(),
-      monsters: new Map(),
-      inputFlags: 0,
-      moveTarget: null,
-      combatTarget: null,
-      inCombat: false,
-      messages: [],
-      maxMessages: 100,
-      showMinimap: true,
-      showChat: false,
-      showInventory: false,
-      showCharacter: false,
+      worldSeed: 1337,
+      playerCoords: { x: 0, y: 0 },
+    });
+    usePrefabStore.setState({
+      placedWorldPrefabs: [],
+    });
+    useSocialStore.setState({
+      isOpen: false,
+      activeTab: 'direct',
+      proximityMessages: [],
+      friendLocations: {},
+      unreadProximity: 0,
     });
 
-    useAuthStore.setState({
-      accessToken: 'test-token',
-      refreshToken: 'refresh-token',
-      accountId: 'acc-1',
-      username: 'TestUser',
-      email: 'test@example.com',
-      characters: [],
-      selectedCharacter: { id: 'char-1', name: 'TestChar' } as any,
-      gameServerUrl: null,
-      isAuthenticated: true,
-      isLoading: false,
-      error: null,
-    });
-
-    socket = GameSocket.getInstance();
+    client = new GameSocketClient();
+    await client.connect('ws://127.0.0.1:8081/socket', 'test-ticket');
   });
 
   afterEach(() => {
-    socket.disconnect();
-    vi.clearAllMocks();
+    client.disconnect();
+    (globalThis as { WebSocket?: unknown }).WebSocket = originalWebSocket;
   });
 
-  describe('Connection', () => {
-    it('should connect to server', async () => {
-      const connectPromise = socket.connect('wss://test.example.com/ws');
-      
-      // Wait for connection
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      await connectPromise;
-      
-      expect(socket.isConnected).toBe(true);
-      expect(socket.readyState).toBe(MockWebSocket.OPEN);
-    });
-
-    it('should return existing connection if already connected', async () => {
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      // Second connect should resolve immediately
-      await expect(socket.connect('wss://test.example.com/ws')).resolves.toBeUndefined();
-    });
-
-    it('should notify connection change handlers', async () => {
-      const handler = vi.fn();
-      const unsubscribe = socket.onConnectionChange(handler);
-      
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      expect(handler).toHaveBeenCalledWith(true);
-      
-      unsubscribe();
-    });
-
-    it('should set game store connected state', async () => {
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      expect(useGameStore.getState().connected).toBe(true);
-    });
+  it('connects with ticket query parameter', () => {
+    assert.equal(client.isConnected, true);
+    assert.equal(
+      MockWebSocket.lastInstance?.url,
+      'ws://127.0.0.1:8081/socket?ticket=test-ticket'
+    );
   });
 
-  describe('Packet handling', () => {
-    beforeEach(async () => {
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      mockWs = (socket as any).ws;
+  it('sends WORLD_PREFAB_PLACE, WORLD_PREFAB_REMOVE, FRIEND_LOCATION_REQUEST, PHONE_ANSWER, and PHONE_HANGUP', () => {
+    client.sendWorldPrefabPlace({
+      prefab_id: 7,
+      name: 'Cottage',
+      world_x: 128,
+      world_y: 256,
+      anchor_z: 0,
+      payload_base64: 'AQID',
     });
+    client.sendWorldPrefabRemove('wp-1');
+    client.requestFriendLocation('42');
+    client.sendPhoneAnswer(1, 2, true);
+    client.sendPhoneHangup('sess-99');
 
-    it('should register and call opcode handlers', () => {
-      const handler = vi.fn();
-      const unsubscribe = socket.on(OpCode.CHAT_MESSAGE, handler);
-      
-      // Create a chat message packet
-      const builder = socket.packetBuilder;
-      const packet = builder.buildChatMessage(0, 'Hello!');
-      
-      mockWs.simulateMessage(packet.buffer);
-      
-      expect(handler).toHaveBeenCalled();
-      expect(handler.mock.calls[0][0].opcode).toBe(OpCode.CHAT_MESSAGE);
-      expect(handler.mock.calls[0][0].message).toBe('Hello!');
-      
-      unsubscribe();
+    const sent = MockWebSocket.lastInstance!.sent.map((s) => JSON.parse(String(s)));
+    assert.deepEqual(sent[0], {
+      type: 'WORLD_PREFAB_PLACE',
+      prefab_id: 7,
+      name: 'Cottage',
+      world_x: 128,
+      world_y: 256,
+      anchor_z: 0,
+      payload_base64: 'AQID',
     });
-
-    it('should unsubscribe handler', () => {
-      const handler = vi.fn();
-      const unsubscribe = socket.on(OpCode.CHAT_MESSAGE, handler);
-      
-      unsubscribe();
-      
-      const builder = socket.packetBuilder;
-      const packet = builder.buildChatMessage(0, 'Hello!');
-      mockWs.simulateMessage(packet.buffer);
-      
-      expect(handler).not.toHaveBeenCalled();
+    assert.deepEqual(sent[1], { type: 'WORLD_PREFAB_REMOVE', id: 'wp-1' });
+    assert.deepEqual(sent[2], { type: 'FRIEND_LOCATION_REQUEST', friend_user_id: '42' });
+    assert.deepEqual(sent[3], {
+      type: 'PHONE_ANSWER',
+      caller_id: 1,
+      target_id: 2,
+      accepted: true,
     });
-
-    it('should handle wildcard handlers', () => {
-      const handler = vi.fn();
-      const unsubscribe = socket.onAny(handler);
-      
-      const builder = socket.packetBuilder;
-      const packet = builder.buildChatMessage(0, 'Hello!');
-      mockWs.simulateMessage(packet.buffer);
-      
-      expect(handler).toHaveBeenCalled();
-      
-      unsubscribe();
-    });
+    assert.deepEqual(sent[4], { type: 'PHONE_HANGUP', session_id: 'sess-99' });
   });
 
-  describe('Sending packets', () => {
-    beforeEach(async () => {
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      mockWs = (socket as any).ws;
+  it('dispatches WORLD_INIT to useGameStore', () => {
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'WORLD_INIT',
+      world_seed: 133742,
+      chunk_size: 16,
+      character_id: 10,
+      pos_x: 320,
+      pos_y: -64,
+      appearance: {},
     });
 
-    it('should send packet immediately when connected', async () => {
-      const builder = socket.packetBuilder;
-      const packet = builder.buildChatMessage(0, 'Test');
-      
-      await socket.send(packet);
-      
-      expect(mockWs.sentData).toHaveLength(1);
-      expect(mockWs.sentData[0]).toEqual(packet);
-    });
-
-    it('should queue packets when not connected', async () => {
-      socket.disconnect();
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      const builder = socket.packetBuilder;
-      const packet = builder.buildChatMessage(0, 'Queued');
-      
-      const sendPromise = socket.send(packet);
-      
-      // Reconnect
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      // Get the new mock WS instance
-      const newMockWs = (socket as any).ws;
-      
-      await sendPromise;
-      
-      expect(newMockWs.sentData).toHaveLength(1);
-    });
-
-    it('should send player move', async () => {
-      await socket.sendPlayerMove(
-        { x: 100, y: 64, z: 100 },
-        { x: 5, y: 0, z: 0 },
-        1.57,
-        3
-      );
-      
-      expect(mockWs.sentData).toHaveLength(1);
-      expect(mockWs.sentData[0][0]).toBe(OpCode.PLAYER_MOVE);
-    });
-
-    it('should send chat message', async () => {
-      await socket.sendChatMessage(0, 'Hello World!');
-      
-      expect(mockWs.sentData).toHaveLength(1);
-      expect(mockWs.sentData[0][0]).toBe(OpCode.CHAT_MESSAGE);
-    });
+    assert.equal(useGameStore.getState().worldSeed, 133742);
+    assert.deepEqual(useGameStore.getState().playerCoords, { x: 320, y: -64 });
   });
 
-  describe('Ping/Pong', () => {
-    beforeEach(async () => {
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      mockWs = (socket as any).ws;
+  it('dispatches WORLD_PREFABS_SYNC, WORLD_PREFAB_PLACED, and WORLD_PREFAB_REMOVED to usePrefabStore', () => {
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'WORLD_PREFABS_SYNC',
+      prefabs: [
+        {
+          id: 'wp-1',
+          prefab_id: 5,
+          account_id: 1,
+          name: 'Well',
+          chunk_x: 0,
+          chunk_y: 0,
+          world_x: 64,
+          world_y: 64,
+          anchor_z: 0,
+          payload_base64: 'AAAA',
+          created_at: '2026-12-03T00:00:00Z',
+        },
+      ],
     });
+    assert.equal(usePrefabStore.getState().placedWorldPrefabs.length, 1);
 
-    it('should send ping and track latency', () => {
-      const initialLatency = useGameStore.getState().latency;
-      
-      socket.sendPing();
-      
-      expect(mockWs.sentData).toHaveLength(1);
-      expect(mockWs.sentData[0][0]).toBe(OpCode.PING);
-      
-      // Simulate pong response
-      const builder = socket.packetBuilder;
-      // We need to create a pong packet with the same sequence
-      // Since we can't easily get the sequence, we'll test the ping was sent
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'WORLD_PREFAB_PLACED',
+      prefab: {
+        id: 'wp-2',
+        prefab_id: null,
+        account_id: 2,
+        name: 'Arch',
+        chunk_x: 0,
+        chunk_y: 0,
+        world_x: 128,
+        world_y: 128,
+        anchor_z: 1,
+        payload_base64: 'BBBB',
+        created_at: '2026-12-03T00:01:00Z',
+      },
     });
+    assert.equal(usePrefabStore.getState().placedWorldPrefabs.length, 2);
+
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'WORLD_PREFAB_REMOVED',
+      id: 'wp-1',
+    });
+    assert.equal(usePrefabStore.getState().placedWorldPrefabs.length, 1);
+    assert.equal(usePrefabStore.getState().placedWorldPrefabs[0].id, 'wp-2');
   });
 
-  describe('Reconnection', () => {
-    it('should attempt reconnect on unclean close', async () => {
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      mockWs = (socket as any).ws;
-      mockWs.simulateClose(1006, 'Abnormal closure', false);
-      
-      // Wait for reconnect attempt
-      await new Promise(resolve => setTimeout(resolve, 50));
-      
-      // Should have attempted to create new WebSocket
-      // In real test, we'd verify the reconnect logic
+  it('dispatches FRIEND_LOCATION_RESPONSE, CHAT_MSG, and CharacterActionBroadcast', () => {
+    const received: SocialMessage[] = [];
+    const unsubscribe = client.onSocial((msg) => received.push(msg));
+
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'FRIEND_LOCATION_RESPONSE',
+      friend_user_id: '7',
+      is_online: true,
+      pos_x: 100,
+      pos_y: 200,
+      region: 'us-east-1',
     });
 
-    it('should not reconnect on clean close', async () => {
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      socket.disconnect();
-      
-      expect(socket.isConnected).toBe(false);
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'CHAT_MSG',
+      channel: 'proximity',
+      sender: 'Aria',
+      content: 'Hello world!',
     });
-  });
 
-  describe('Disconnect', () => {
-    it('should cleanup on disconnect', async () => {
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      const handler = vi.fn();
-      socket.on(OpCode.CHAT_MESSAGE, handler);
-      
-      socket.disconnect();
-      
-      expect(socket.isConnected).toBe(false);
-      expect(useGameStore.getState().connected).toBe(false);
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'CharacterActionBroadcast',
+      character_id: 99,
+      action_id: 2,
     });
+
+    unsubscribe();
+
+    assert.equal(useSocialStore.getState().friendLocations['7']?.pos_x, 100);
+    assert.equal(useSocialStore.getState().proximityMessages.length, 1);
+    assert.equal(useSocialStore.getState().proximityMessages[0].content, 'Hello world!');
+    assert.equal(received.some((m) => m.type === 'CharacterActionBroadcast' && m.action_id === 2), true);
   });
 
-  describe('Error handling', () => {
-    it('should notify error handlers', async () => {
-      const handler = vi.fn();
-      socket.onError(handler);
-      
-      await socket.connect('wss://test.example.com/ws');
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      mockWs = (socket as any).ws;
-      mockWs.simulateError();
-      
-      expect(handler).toHaveBeenCalled();
-    });
-  });
-});
+  it('handles VOICE_JOIN and VOICE_SET_TRACKS via VoiceManager without throwing', () => {
+    const originalConnect = voiceManager.connect.bind(voiceManager);
+    const calls: Array<{ url: string; token: string }> = [];
+    (voiceManager as unknown as { connect: (cfg: { url: string; token: string; roomName: string }) => Promise<void> }).connect =
+      async (cfg) => {
+        calls.push({ url: cfg.url, token: cfg.token });
+      };
 
-describe('GameSocket Singleton', () => {
-  afterEach(() => {
-    GameSocket.destroy();
-  });
+    try {
+      MockWebSocket.lastInstance!.simulateJson({
+        type: 'VOICE_JOIN',
+        sfu_url: 'wss://livekit.local',
+        token: 'lk-token-123',
+      });
 
-  it('should return same instance', () => {
-    const socket1 = GameSocket.getInstance();
-    const socket2 = GameSocket.getInstance();
-    
-    expect(socket1).toBe(socket2);
-  });
+      MockWebSocket.lastInstance!.simulateJson({
+        type: 'VOICE_SET_TRACKS',
+        subscribe_to: ['user-2', 'user-3'],
+      });
 
-  it('should create new instance after destroy', () => {
-    const socket1 = GameSocket.getInstance();
-    GameSocket.destroy();
-    const socket2 = GameSocket.getInstance();
-    
-    expect(socket1).not.toBe(socket2);
+      assert.deepEqual(calls, [{ url: 'wss://livekit.local', token: 'lk-token-123' }]);
+    } finally {
+      (voiceManager as unknown as { connect: typeof originalConnect }).connect = originalConnect;
+    }
   });
 });

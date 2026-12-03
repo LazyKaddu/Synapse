@@ -331,6 +331,11 @@ export interface RegisterResponse {
   characters: Character[];
 }
 
+export interface WorldJoinResponse {
+  ws_url: string;
+  ticket: string;
+}
+
 export interface CharacterSelectResponse {
   character: Character;
   gameServerUrl: string;
@@ -617,6 +622,74 @@ export interface ChatHistorySyncMessage {
   messages: ChatMessageDto[];
 }
 
+export interface WorldPrefabDto {
+  id: string;
+  prefab_id?: number | null;
+  account_id: number;
+  name: string;
+  chunk_x: number;
+  chunk_y: number;
+  world_x: number;
+  world_y: number;
+  anchor_z: number;
+  payload_base64: string;
+  created_at: string;
+}
+
+export interface WorldInitMessage {
+  type: 'WORLD_INIT';
+  world_seed: number;
+  chunk_size: number;
+  character_id: number;
+  pos_x: number;
+  pos_y: number;
+  appearance: import('../engine/character/characterTypes.ts').CharacterAppearance | Record<string, unknown> | null;
+}
+
+export interface WorldPrefabPlaceMessage {
+  type: 'WORLD_PREFAB_PLACE';
+  prefab_id?: number | null;
+  name: string;
+  world_x: number;
+  world_y: number;
+  anchor_z: number;
+  payload_base64: string;
+}
+
+export interface WorldPrefabPlacedMessage {
+  type: 'WORLD_PREFAB_PLACED';
+  prefab: WorldPrefabDto;
+}
+
+export interface WorldPrefabRemoveMessage {
+  type: 'WORLD_PREFAB_REMOVE';
+  id: string;
+}
+
+export interface WorldPrefabRemovedMessage {
+  type: 'WORLD_PREFAB_REMOVED';
+  id: string;
+}
+
+export interface WorldPrefabsSyncMessage {
+  type: 'WORLD_PREFABS_SYNC';
+  prefabs: WorldPrefabDto[];
+}
+
+export interface FriendLocationRequestMessage {
+  type: 'FRIEND_LOCATION_REQUEST';
+  friend_user_id: string;
+}
+
+export interface FriendLocationResponseMessage {
+  type: 'FRIEND_LOCATION_RESPONSE';
+  friend_user_id: string;
+  is_online: boolean;
+  pos_x?: number | null;
+  pos_y?: number | null;
+  region?: string | null;
+}
+
 export type SocialMessage =
   | VoiceJoinMessage
   | VoiceSetTracksMessage
@@ -642,6 +715,14 @@ export type SocialMessage =
   | GroupListSyncMessage
   | FetchChatHistoryMessage
   | ChatHistorySyncMessage
+  | WorldInitMessage
+  | WorldPrefabPlaceMessage
+  | WorldPrefabPlacedMessage
+  | WorldPrefabRemoveMessage
+  | WorldPrefabRemovedMessage
+  | WorldPrefabsSyncMessage
+  | FriendLocationRequestMessage
+  | FriendLocationResponseMessage
   | {
       type: 'CharacterAppearanceUpdate';
       appearance: import('../engine/character/characterTypes.ts').CharacterAppearance;
