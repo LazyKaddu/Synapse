@@ -18,6 +18,7 @@ import {
 } from '../../engine/index.ts';
 import { base64ToArrayBuffer } from '../../engine/prefab/builderGrid.ts';
 import { useGameStore } from '../../store/gameStore.ts';
+import { useAuthStore } from '../../store/authStore.ts';
 import { usePrefabStore } from '../../store/prefabStore.ts';
 import { useTeleportStore } from '../../store/teleportStore.ts';
 import { gameSocket } from '../../network/socket.ts';
@@ -50,6 +51,11 @@ export default function Game(): JSX.Element {
   const [assetLibrary, setAssetLibrary] = useState<AssetLibraryLoader | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [showLegend, setShowLegend] = useState(true);
+  const [isSocketConnected, setIsSocketConnected] = useState(gameSocket.isConnected);
+
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const gameServerUrl = useAuthStore((state) => state.gameServerUrl);
+  const wsTicket = useAuthStore((state) => state.wsTicket);
 
   // Zustand world & culling subscriptions
   const worldSeed = useGameStore((state) => state.worldSeed);
@@ -157,16 +163,6 @@ export default function Game(): JSX.Element {
       .then(() => {
         if (disposed) return;
         setAssetLibrary(world.getAssetLibrary());
-        const placed = usePrefabStore.getState().placedWorldPrefabs;
-        for (const entry of placed) {
-          if (!entry.payloadBase64) continue;
-          try {
-            const buffer = base64ToArrayBuffer(entry.payloadBase64);
-            world.stampPrefabInWorld(buffer, entry.worldX, entry.worldY, entry.anchorZ);
-          } catch (err: unknown) {
-            console.warn('Skipping invalid persisted placed prefab:', entry.id, err);
-          }
-        }
       })
       .catch((err: unknown) => {
         if (disposed) return;
@@ -182,6 +178,27 @@ export default function Game(): JSX.Element {
       canvas.remove();
     };
   }, []);
+
+  // Connect to game-server WebSocket when authenticated with a world join ticket
+  useEffect(() => {
+    const unsubscribeConn = gameSocket.onConnection((connected) => {
+      setIsSocketConnected(connected);
+    });
+
+    if (isAuthenticated && gameServerUrl && wsTicket) {
+      gameSocket.connect(gameServerUrl, wsTicket).catch((err: unknown) => {
+        console.warn('Failed to connect to game server WebSocket:', err);
+      });
+    }
+
+    return () => {
+      unsubscribeConn();
+      if (isAuthenticated && gameServerUrl && wsTicket) {
+        gameSocket.disconnect();
+      }
+      setIsSocketConnected(false);
+    };
+  }, [isAuthenticated, gameServerUrl, wsTicket]);
 
   // Keep World movement pause synchronized with editor and teleporter modal states
   useEffect(() => {
@@ -326,6 +343,20 @@ export default function Game(): JSX.Element {
       e.clientX - rect.left,
       e.clientY - rect.top
     );
+
+    if (gameSocket.isConnected) {
+      const numericId = Number(activePlacement.prefabId);
+      gameSocket.sendWorldPrefabPlace({
+        prefab_id: Number.isInteger(numericId) && numericId > 0 ? numericId : null,
+        name: activePlacement.name,
+        world_x: snapped.worldX,
+        world_y: snapped.worldY,
+        anchor_z: placementAnchorZ,
+        payload_base64: activePlacement.payloadBase64,
+      });
+      return;
+    }
+
     worldRef.current.stampPrefabInWorld(
       decodedActivePlacement.buffer,
       snapped.worldX,
@@ -555,7 +586,12 @@ export default function Game(): JSX.Element {
             <span style={{ fontWeight: 600, color: '#f1f5f9' }}>{worldSeed}</span>
             <button
               type="button"
-              onClick={() => setWorldSeed(Math.floor(Math.random() * 900000) + 100000)}
+              disabled={isSocketConnected}
+              onClick={() => {
+                if (!isSocketConnected) {
+                  setWorldSeed(Math.floor(Math.random() * 900000) + 100000);
+                }
+              }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -565,9 +601,14 @@ export default function Game(): JSX.Element {
                 border: 'none',
                 borderRadius: 4,
                 padding: '3px 6px',
-                cursor: 'pointer',
+                cursor: isSocketConnected ? 'not-allowed' : 'pointer',
+                opacity: isSocketConnected ? 0.45 : 1,
               }}
-              title="Generate new world seed"
+              title={
+                isSocketConnected
+                  ? 'World seed is synchronized with the server'
+                  : 'Generate new world seed'
+              }
             >
               <DiceIcon size={12} />
             </button>

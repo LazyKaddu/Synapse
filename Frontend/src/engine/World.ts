@@ -8,6 +8,7 @@ import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { TilesetManager } from './tileset/tileset.ts';
 import { UnifiedAtlasManager } from './tileset/unifiedAtlas.ts';
 import { AssetLibraryLoader, EMPTY_ASSET_ID } from './prefab/assetRegistry.ts';
+import { base64ToArrayBuffer } from './prefab/builderGrid.ts';
 import {
   PrefabCodec,
   StackedPrefabCodec,
@@ -25,9 +26,10 @@ import {
 import { CollisionEngine, type WorldCollider, type AABB } from './collision/index.ts';
 import { PredictionController } from './net/PredictionController.ts';
 import { RemotePlayerInterpolator } from './net/RemotePlayerInterpolator.ts';
-import type { ServerBinaryPacket } from '../network/opcodes.ts';
+import type { ServerBinaryPacket, SocialMessage } from '../network/opcodes.ts';
 import { gameSocket } from '../network/socket.ts';
 import { useGameStore } from '../store/gameStore.ts';
+import { usePrefabStore, type PlacedWorldPrefab } from '../store/prefabStore.ts';
 import { useCharacterAppearanceStore } from '../store/characterAppearanceStore.ts';
 import { CharacterAnimator } from './character/CharacterAnimator.ts';
 import { NpcSpriteManager } from './character/NpcSpriteManager.ts';
@@ -94,6 +96,7 @@ export class World {
   public readonly predictionController: PredictionController;
   public readonly remoteInterpolator: RemotePlayerInterpolator;
   private readonly remotePlayerSprites = new Map<number, RemotePlayerVisual>();
+  private readonly placedPrefabSprites = new Map<string, Sprite[]>();
   private readonly npcSpriteManager: NpcSpriteManager;
 
   // Configuration and dimensions
@@ -128,6 +131,8 @@ export class World {
   private boundKeyUp: (e: KeyboardEvent) => void;
   private boundBlur: () => void;
   private storeUnsubscribe: (() => void) | null = null;
+  private prefabStoreUnsubscribe: (() => void) | null = null;
+  private socialUnsubscribe: (() => void) | null = null;
 
   constructor(config: WorldConfig) {
     this.seed = config.seed;
@@ -291,6 +296,20 @@ export class World {
       this.prefabAboveContainer,
       this.worldNoise
     );
+
+    this.prefabStoreUnsubscribe = usePrefabStore.subscribe((state, prevState) => {
+      if (
+        state.placedWorldPrefabs !== prevState.placedWorldPrefabs &&
+        this.isInitialized &&
+        !this.isDestroyed
+      ) {
+        this.syncPlacedPrefabsFromStore(state.placedWorldPrefabs);
+      }
+    });
+
+    this.socialUnsubscribe = gameSocket.onSocial((msg) => {
+      this.handleSocialMessage(msg);
+    });
   }
 
   /**
@@ -317,6 +336,7 @@ export class World {
     this.predictionController.resetPosition(safe.x, safe.y);
     this.characterSprite.position.set(this.playerX, this.playerY);
 
+    this.syncPlacedPrefabsFromStore(usePrefabStore.getState().placedWorldPrefabs);
     this.updateCameraAndCulling();
   }
 
@@ -362,6 +382,49 @@ export class World {
       worldX: tileX * RENDER_TILE_SIZE,
       worldY: tileY * RENDER_TILE_SIZE,
     };
+  }
+
+  private syncPlacedPrefabsFromStore(prefabs: PlacedWorldPrefab[]): void {
+    const activeIds = new Set(prefabs.map((p) => p.id));
+
+    for (const [id, sprites] of this.placedPrefabSprites.entries()) {
+      if (!activeIds.has(id)) {
+        for (const sprite of sprites) {
+          sprite.parent?.removeChild(sprite);
+          sprite.destroy({ children: false, texture: false, textureSource: false });
+        }
+        this.placedPrefabSprites.delete(id);
+      }
+    }
+
+    for (const entry of prefabs) {
+      if (this.placedPrefabSprites.has(entry.id) || !entry.payloadBase64) continue;
+      try {
+        const buffer = base64ToArrayBuffer(entry.payloadBase64);
+        const sprites = this.stampPrefabInWorld(
+          buffer,
+          entry.worldX,
+          entry.worldY,
+          entry.anchorZ
+        );
+        this.placedPrefabSprites.set(entry.id, sprites);
+      } catch (err: unknown) {
+        console.warn('Skipping invalid persisted placed prefab:', entry.id, err);
+      }
+    }
+  }
+
+  private handleSocialMessage(msg: SocialMessage): void {
+    if (this.isDestroyed) return;
+
+    if (msg.type === 'WORLD_INIT') {
+      this.teleportTo(msg.pos_x, msg.pos_y, { safeCheck: false });
+    } else if (msg.type === 'CharacterActionBroadcast') {
+      const visual = this.remotePlayerSprites.get(msg.character_id);
+      if (visual) {
+        visual.animator.triggerAction(msg.action_id === 1 ? 'interact' : 'wave');
+      }
+    }
   }
 
   /**
@@ -1002,6 +1065,15 @@ export class World {
       this.appearanceUnsubscribe();
       this.appearanceUnsubscribe = null;
     }
+    if (this.prefabStoreUnsubscribe) {
+      this.prefabStoreUnsubscribe();
+      this.prefabStoreUnsubscribe = null;
+    }
+    if (this.socialUnsubscribe) {
+      this.socialUnsubscribe();
+      this.socialUnsubscribe = null;
+    }
+    this.placedPrefabSprites.clear();
     this.clearPlacementPreview();
     this.npcSpriteManager.clearAll();
     this.remotePlayerSprites.clear();

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import type { WorldPrefabDto } from '../types/protocol.ts';
 
 export interface SavedPrefabEntry {
   id: string;
@@ -90,6 +91,9 @@ export interface PrefabState {
   setActivePlacementAnchorZ: (anchorZ: number) => void;
   cancelWorldPlacement: () => void;
   recordPlacedWorldPrefab: (input: RecordPlacedWorldPrefabInput) => PlacedWorldPrefab;
+  syncWorldPrefabs: (prefabs: WorldPrefabDto[]) => void;
+  upsertPlacedWorldPrefab: (prefab: WorldPrefabDto) => PlacedWorldPrefab;
+  removePlacedWorldPrefab: (id: string) => void;
   clearPlacedWorldPrefabs: () => void;
   reset: () => void;
 }
@@ -129,6 +133,23 @@ function generateId(prefix: string): string {
     return cryptoApi.randomUUID();
   }
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function dtoToPlacedWorldPrefab(dto: WorldPrefabDto): PlacedWorldPrefab {
+  const parsedTime = Date.parse(dto.created_at);
+  return {
+    id: dto.id,
+    prefabId:
+      dto.prefab_id !== undefined && dto.prefab_id !== null
+        ? String(dto.prefab_id)
+        : dto.name,
+    name: dto.name,
+    worldX: dto.world_x,
+    worldY: dto.world_y,
+    anchorZ: dto.anchor_z,
+    placedAt: Number.isFinite(parsedTime) ? parsedTime : Date.now(),
+    payloadBase64: dto.payload_base64,
+  };
 }
 
 const initialState = {
@@ -258,6 +279,30 @@ export const usePrefabStore = create<PrefabState>()(
 
         return entry;
       },
+
+      syncWorldPrefabs: (prefabs) =>
+        set({
+          placedWorldPrefabs: prefabs.map(dtoToPlacedWorldPrefab),
+        }),
+
+      upsertPlacedWorldPrefab: (prefab) => {
+        const entry = dtoToPlacedWorldPrefab(prefab);
+        set((state) => {
+          const index = state.placedWorldPrefabs.findIndex((item) => item.id === entry.id);
+          if (index >= 0) {
+            const next = [...state.placedWorldPrefabs];
+            next[index] = entry;
+            return { placedWorldPrefabs: next };
+          }
+          return { placedWorldPrefabs: [...state.placedWorldPrefabs, entry] };
+        });
+        return entry;
+      },
+
+      removePlacedWorldPrefab: (id) =>
+        set((state) => ({
+          placedWorldPrefabs: state.placedWorldPrefabs.filter((item) => item.id !== id),
+        })),
 
       clearPlacedWorldPrefabs: () => set({ placedWorldPrefabs: [] }),
 

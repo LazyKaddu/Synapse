@@ -209,6 +209,64 @@ describe('prefabStoreAndClient', () => {
       usePrefabStore.getState().cancelWorldPlacement();
       assert.strictEqual(usePrefabStore.getState().activePlacement, null);
     });
+
+    it('syncs, upserts, and removes placed world prefabs from server events', () => {
+      usePrefabStore.getState().syncWorldPrefabs([
+        {
+          id: 'wp-1',
+          prefab_id: 10,
+          account_id: 1,
+          name: 'Tavern',
+          chunk_x: 0,
+          chunk_y: 0,
+          world_x: 128,
+          world_y: 256,
+          anchor_z: 1,
+          payload_base64: 'AAAA',
+          created_at: '2026-12-03T00:00:00Z',
+        },
+      ]);
+
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs.length, 1);
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs[0].id, 'wp-1');
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs[0].prefabId, '10');
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs[0].anchorZ, 1);
+
+      usePrefabStore.getState().upsertPlacedWorldPrefab({
+        id: 'wp-2',
+        prefab_id: null,
+        account_id: 2,
+        name: 'Fountain',
+        chunk_x: 1,
+        chunk_y: -1,
+        world_x: 512,
+        world_y: -64,
+        anchor_z: 0,
+        payload_base64: 'BBBB',
+        created_at: '2026-12-03T00:01:00Z',
+      });
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs.length, 2);
+
+      usePrefabStore.getState().upsertPlacedWorldPrefab({
+        id: 'wp-1',
+        prefab_id: 10,
+        account_id: 1,
+        name: 'Tavern Updated',
+        chunk_x: 0,
+        chunk_y: 0,
+        world_x: 128,
+        world_y: 256,
+        anchor_z: 2,
+        payload_base64: 'AAAA',
+        created_at: '2026-12-03T00:02:00Z',
+      });
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs.length, 2);
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs[0].name, 'Tavern Updated');
+
+      usePrefabStore.getState().removePlacedWorldPrefab('wp-1');
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs.length, 1);
+      assert.strictEqual(usePrefabStore.getState().placedWorldPrefabs[0].id, 'wp-2');
+    });
   });
 
   describe('2. prefabClient (Binary HTTP API with injected fetchFn)', () => {
