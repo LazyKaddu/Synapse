@@ -1,5 +1,6 @@
 use synapse_protocol::{
     ChatMessageDto, FriendDto, FriendRequestDto, GroupDto, GroupMemberDto, SocialMessage,
+    WorldPrefabDto,
 };
 
 #[test]
@@ -397,4 +398,66 @@ fn test_dto_aliases_and_defaults() {
     assert_eq!(member.username, "Archer");
     assert!(!member.is_owner);
     assert_eq!(member.joined_at, "");
+}
+
+#[test]
+fn test_world_init_and_prefab_and_friend_location_roundtrips() {
+    let init = SocialMessage::WorldInit {
+        world_seed: 133742,
+        chunk_size: 16.0,
+        character_id: 42,
+        pos_x: 128.5,
+        pos_y: -64.25,
+        appearance: serde_json::json!({"hair": 2}),
+    };
+    let init_json = serde_json::to_string(&init).unwrap();
+    assert!(init_json.contains(r#""type":"WORLD_INIT""#));
+    assert_eq!(serde_json::from_str::<SocialMessage>(&init_json).unwrap(), init);
+
+    let place = SocialMessage::WorldPrefabPlace {
+        prefab_id: Some(7),
+        name: "Campfire".to_string(),
+        world_x: 100.0,
+        world_y: 200.0,
+        anchor_z: 1,
+        payload_base64: "AQID".to_string(),
+    };
+    let place_json = serde_json::to_string(&place).unwrap();
+    assert!(place_json.contains(r#""type":"WORLD_PREFAB_PLACE""#));
+    assert_eq!(serde_json::from_str::<SocialMessage>(&place_json).unwrap(), place);
+
+    let dto = WorldPrefabDto {
+        id: "550e8400-e29b-41d4-a716-446655440000".to_string(),
+        prefab_id: Some(7),
+        account_id: 10,
+        name: "Campfire".to_string(),
+        chunk_x: 6,
+        chunk_y: 12,
+        world_x: 100.0,
+        world_y: 200.0,
+        anchor_z: 1,
+        payload_base64: "AQID".to_string(),
+        created_at: "2026-12-03T12:00:00Z".to_string(),
+    };
+
+    for msg in [
+        SocialMessage::WorldPrefabPlaced { prefab: dto.clone() },
+        SocialMessage::WorldPrefabRemove { id: dto.id.clone() },
+        SocialMessage::WorldPrefabRemoved { id: dto.id.clone() },
+        SocialMessage::WorldPrefabsSync { prefabs: vec![dto] },
+        SocialMessage::FriendLocationRequest {
+            friend_user_id: "user_99".to_string(),
+        },
+        SocialMessage::FriendLocationResponse {
+            friend_user_id: "user_99".to_string(),
+            is_online: true,
+            pos_x: Some(40.0),
+            pos_y: Some(80.0),
+            region: Some("local".to_string()),
+        },
+    ] {
+        let json = serde_json::to_string(&msg).unwrap();
+        let decoded: SocialMessage = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, msg);
+    }
 }

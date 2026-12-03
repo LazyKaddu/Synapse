@@ -6,20 +6,33 @@ use synapse_protocol::{
 #[test]
 fn test_login_request_and_response_dto() {
     let req = LoginRequest {
-        username: "LazyKaddu".to_string(),
+        username: Some("LazyKaddu".to_string()),
+        email: None,
         password: "password123".to_string(),
     };
     let json = serde_json::to_string(&req).unwrap();
     let decoded: LoginRequest = serde_json::from_str(&json).unwrap();
-    assert_eq!(decoded.username, "LazyKaddu");
+    assert_eq!(decoded.username.as_deref(), Some("LazyKaddu"));
+
+    let email_req: LoginRequest =
+        serde_json::from_str(r#"{"email":"kaddu@synapse.mmo","password":"password123"}"#).unwrap();
+    assert_eq!(email_req.email.as_deref(), Some("kaddu@synapse.mmo"));
+    assert_eq!(email_req.username, None);
 
     let resp = LoginResponse {
-        token: "auth_jwt_sample".to_string(),
+        access_token: "auth_jwt_sample".to_string(),
+        refresh_token: "refresh_jwt_sample".to_string(),
         account_id: 4092,
+        username: "LazyKaddu".to_string(),
+        characters: vec![],
     };
     let json_resp = serde_json::to_string(&resp).unwrap();
+    assert!(json_resp.contains(r#""accessToken":"auth_jwt_sample""#));
+    assert!(json_resp.contains(r#""refreshToken":"refresh_jwt_sample""#));
+    assert!(json_resp.contains(r#""accountId":4092"#));
     let decoded_resp: LoginResponse = serde_json::from_str(&json_resp).unwrap();
     assert_eq!(decoded_resp.account_id, 4092);
+    assert_eq!(decoded_resp.username, "LazyKaddu");
 
     let reg = RegisterRequest {
         username: "LazyKaddu".to_string(),
@@ -40,6 +53,7 @@ fn test_character_dtos() {
         chunk_y: 25,
         pos_x: 23500.5,
         pos_y: 25100.2,
+        appearance: None,
     };
     let json = serde_json::to_string(&dto).unwrap();
     let decoded: CharacterDto = serde_json::from_str(&json).unwrap();
@@ -52,6 +66,10 @@ fn test_character_dtos() {
     let create_json = serde_json::to_string(&create_req).unwrap();
     let decoded_create: CreateCharacterRequest = serde_json::from_str(&create_json).unwrap();
     assert_eq!(decoded_create.display_name, "Warrior");
+
+    let aliased_create: CreateCharacterRequest =
+        serde_json::from_str(r#"{"name":"Mage"}"#).unwrap();
+    assert_eq!(aliased_create.display_name, "Mage");
 }
 
 #[test]

@@ -130,12 +130,16 @@ fn test_binary_and_json_protocols_end_to_end() {
 
     // 10. REST API DTOs (Control Plane)
     let login_req = LoginRequest {
-        username: "LazyKaddu".to_string(),
+        username: Some("LazyKaddu".to_string()),
+        email: None,
         password: "secure_password".to_string(),
     };
     let login_resp = LoginResponse {
-        token: "auth_jwt_token".to_string(),
+        access_token: "auth_jwt_token".to_string(),
+        refresh_token: "refresh_jwt_token".to_string(),
         account_id: 4092,
+        username: "LazyKaddu".to_string(),
+        characters: vec![],
     };
     let char_dto = CharacterDto {
         character_id: 1,
@@ -144,6 +148,7 @@ fn test_binary_and_json_protocols_end_to_end() {
         chunk_y: 25,
         pos_x: 23500.5,
         pos_y: 25100.2,
+        appearance: None,
     };
     let join_req = WorldJoinRequest {
         character_id: 1,
@@ -154,7 +159,7 @@ fn test_binary_and_json_protocols_end_to_end() {
         ticket: "boarding_pass_ticket".to_string(),
     };
 
-    assert_eq!(login_req.username, "LazyKaddu");
+    assert_eq!(login_req.username.as_deref(), Some("LazyKaddu"));
     assert_eq!(login_resp.account_id, 4092);
     assert_eq!(char_dto.chunk_x, 23);
     assert_eq!(join_req.target_region, "eu-west");

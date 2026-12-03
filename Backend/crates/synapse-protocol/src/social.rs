@@ -67,6 +67,24 @@ pub struct ChatMessageDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WorldPrefabDto {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefab_id: Option<i64>,
+    pub account_id: i64,
+    pub name: String,
+    pub chunk_x: i32,
+    pub chunk_y: i32,
+    pub world_x: f32,
+    pub world_y: f32,
+    #[serde(default)]
+    pub anchor_z: i16,
+    pub payload_base64: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type")]
 pub enum SocialMessage {
     #[serde(rename = "VOICE_JOIN")]
@@ -194,5 +212,56 @@ pub enum SocialMessage {
     CharacterActionBroadcast {
         character_id: i64,
         action_id: u32,
+    },
+
+    // World initialization & persistent placed prefabs
+    #[serde(rename = "WORLD_INIT")]
+    WorldInit {
+        world_seed: u32,
+        chunk_size: f32,
+        character_id: i64,
+        pos_x: f32,
+        pos_y: f32,
+        appearance: serde_json::Value,
+    },
+
+    #[serde(rename = "WORLD_PREFAB_PLACE")]
+    WorldPrefabPlace {
+        #[serde(default)]
+        prefab_id: Option<i64>,
+        name: String,
+        world_x: f32,
+        world_y: f32,
+        #[serde(default)]
+        anchor_z: i16,
+        payload_base64: String,
+    },
+
+    #[serde(rename = "WORLD_PREFAB_PLACED")]
+    WorldPrefabPlaced { prefab: WorldPrefabDto },
+
+    #[serde(rename = "WORLD_PREFAB_REMOVE")]
+    WorldPrefabRemove { id: String },
+
+    #[serde(rename = "WORLD_PREFAB_REMOVED")]
+    WorldPrefabRemoved { id: String },
+
+    #[serde(rename = "WORLD_PREFABS_SYNC")]
+    WorldPrefabsSync { prefabs: Vec<WorldPrefabDto> },
+
+    // Friend location lookup for teleporter
+    #[serde(rename = "FRIEND_LOCATION_REQUEST")]
+    FriendLocationRequest { friend_user_id: String },
+
+    #[serde(rename = "FRIEND_LOCATION_RESPONSE")]
+    FriendLocationResponse {
+        friend_user_id: String,
+        is_online: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pos_x: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pos_y: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        region: Option<String>,
     },
 }
