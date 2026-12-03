@@ -4,9 +4,19 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
+use serde::Serialize;
 use synapse_common::verify_jwt;
 use synapse_protocol::{CharacterDto, CreateCharacterRequest, UpdateCharacterAppearanceRequest};
-use synapse_storage::CharacterRepository;
+
+#[derive(Debug, Serialize)]
+pub struct CharacterListResponse {
+    pub characters: Vec<CharacterDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateCharacterResponse {
+    pub character: CharacterDto,
+}
 
 fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
     headers
@@ -18,7 +28,7 @@ fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
 pub async fn list_characters_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> std::result::Result<Json<Vec<CharacterDto>>, (StatusCode, String)> {
+) -> std::result::Result<Json<CharacterListResponse>, (StatusCode, String)> {
     let token = extract_bearer_token(&headers).ok_or_else(|| {
         (
             StatusCode::UNAUTHORIZED,
@@ -48,14 +58,14 @@ pub async fn list_characters_handler(
         })
         .collect();
 
-    Ok(Json(dtos))
+    Ok(Json(CharacterListResponse { characters: dtos }))
 }
 
 pub async fn create_character_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(payload): Json<CreateCharacterRequest>,
-) -> std::result::Result<Json<CharacterDto>, (StatusCode, String)> {
+) -> std::result::Result<(StatusCode, Json<CreateCharacterResponse>), (StatusCode, String)> {
     let token = extract_bearer_token(&headers).ok_or_else(|| {
         (
             StatusCode::UNAUTHORIZED,
@@ -72,15 +82,20 @@ pub async fn create_character_handler(
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
-    Ok(Json(CharacterDto {
-        character_id: character.id,
-        display_name: character.display_name,
-        chunk_x: character.chunk_x,
-        chunk_y: character.chunk_y,
-        pos_x: character.pos_x,
-        pos_y: character.pos_y,
-        appearance: Some(character.appearance),
-    }))
+    Ok((
+        StatusCode::CREATED,
+        Json(CreateCharacterResponse {
+            character: CharacterDto {
+                character_id: character.id,
+                display_name: character.display_name,
+                chunk_x: character.chunk_x,
+                chunk_y: character.chunk_y,
+                pos_x: character.pos_x,
+                pos_y: character.pos_y,
+                appearance: Some(character.appearance),
+            },
+        }),
+    ))
 }
 
 pub async fn update_character_appearance_handler(
