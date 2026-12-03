@@ -23,8 +23,11 @@ describe('useSocialStore Unit Tests', () => {
       selectedGroupId: 'grp-demo-1',
       directMessages: {},
       groupMessages: {},
+      proximityMessages: [],
+      friendLocations: {},
       unreadDirect: {},
       unreadGroups: {},
+      unreadProximity: 0,
     });
   });
 
@@ -364,6 +367,69 @@ describe('useSocialStore Unit Tests', () => {
       const msgs = useSocialStore.getState().groupMessages['grp-demo-1'];
       assert.equal(msgs.length, 1);
       assert.equal(msgs[0].content, 'Group log 1');
+    });
+  });
+
+  describe('6. Proximity Chat & Friend Location Sync', () => {
+    it('stores outgoing proximity messages offline via sendProximityMessage', () => {
+      useSocialStore.getState().sendProximityMessage('Hello nearby!');
+
+      const msgs = useSocialStore.getState().proximityMessages;
+      assert.equal(msgs.length, 1);
+      assert.equal(msgs[0].channel, 'proximity');
+      assert.equal(msgs[0].content, 'Hello nearby!');
+    });
+
+    it('ingests CHAT_MSG and increments unreadProximity when not viewing proximity tab', () => {
+      useSocialStore.setState({ isOpen: false, activeTab: 'direct', unreadProximity: 0 });
+
+      useSocialStore.getState().handleSocialMessage({
+        type: 'CHAT_MSG',
+        channel: 'proximity',
+        sender: 'Aria',
+        content: 'Anyone near the fountain?',
+      });
+
+      const state = useSocialStore.getState();
+      assert.equal(state.proximityMessages.length, 1);
+      assert.equal(state.proximityMessages[0].sender, 'Aria');
+      assert.equal(state.proximityMessages[0].content, 'Anyone near the fountain?');
+      assert.equal(state.unreadProximity, 1);
+    });
+
+    it('does not increment unreadProximity when viewing proximity tab and clears on switch', () => {
+      useSocialStore.setState({ isOpen: true, activeTab: 'proximity', unreadProximity: 0 });
+
+      useSocialStore.getState().handleSocialMessage({
+        type: 'CHAT_MSG',
+        channel: 'proximity',
+        sender: 'Kaelen',
+        content: 'Right here!',
+      });
+
+      assert.equal(useSocialStore.getState().unreadProximity, 0);
+
+      useSocialStore.setState({ activeTab: 'direct', unreadProximity: 3 });
+      useSocialStore.getState().setActiveTab('proximity');
+      assert.equal(useSocialStore.getState().unreadProximity, 0);
+    });
+
+    it('stores FRIEND_LOCATION_RESPONSE in friendLocations', () => {
+      useSocialStore.getState().handleSocialMessage({
+        type: 'FRIEND_LOCATION_RESPONSE',
+        friend_user_id: 'p-aria-101',
+        is_online: true,
+        pos_x: 512,
+        pos_y: -128,
+        region: 'us-east-1',
+      });
+
+      const loc = useSocialStore.getState().friendLocations['p-aria-101'];
+      assert.ok(loc);
+      assert.equal(loc.is_online, true);
+      assert.equal(loc.pos_x, 512);
+      assert.equal(loc.pos_y, -128);
+      assert.equal(loc.region, 'us-east-1');
     });
   });
 });

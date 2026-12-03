@@ -43,7 +43,22 @@ export interface ChatMessageDto {
   created_at: string;
 }
 
-export type SocialTab = 'direct' | 'groups' | 'add_friend';
+export interface ProximityMessage {
+  id: string;
+  channel: string;
+  sender: string;
+  content: string;
+  created_at: string;
+}
+
+export interface FriendLocationInfo {
+  is_online: boolean;
+  pos_x?: number | null;
+  pos_y?: number | null;
+  region?: string | null;
+}
+
+export type SocialTab = 'direct' | 'groups' | 'proximity' | 'add_friend';
 
 export interface SocialState {
   isOpen: boolean;
@@ -56,8 +71,11 @@ export interface SocialState {
   selectedGroupId: string | null;
   directMessages: Record<string, ChatMessageDto[]>;
   groupMessages: Record<string, ChatMessageDto[]>;
+  proximityMessages: ProximityMessage[];
+  friendLocations: Record<string, FriendLocationInfo>;
   unreadDirect: Record<string, number>;
   unreadGroups: Record<string, number>;
+  unreadProximity: number;
 
   // Actions
   toggleSidebar: () => void;
@@ -70,6 +88,7 @@ export interface SocialState {
   declineFriendRequest: (requestId: string) => void;
   sendDirectMessage: (recipientId: string, content: string) => void;
   sendGroupMessage: (groupId: string, content: string) => void;
+  sendProximityMessage: (content: string) => void;
   createGroup: (name: string, initialMemberIds?: string[]) => void;
   inviteToGroup: (groupId: string, targetUserId: string) => void;
   loadChatHistory: (targetType: 'direct' | 'group', targetId: string) => void;
@@ -200,8 +219,11 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
   selectedGroupId: 'grp-demo-1',
   directMessages: { ...INITIAL_DEMO_DIRECT_MESSAGES },
   groupMessages: { ...INITIAL_DEMO_GROUP_MESSAGES },
+  proximityMessages: [],
+  friendLocations: {},
   unreadDirect: { 'p-aria-101': 1 },
   unreadGroups: {},
+  unreadProximity: 0,
 
   toggleSidebar: () => {
     set((state) => {
@@ -209,17 +231,21 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
       // If opening, mark active conversation unread as 0
       const unreadDirect = { ...state.unreadDirect };
       const unreadGroups = { ...state.unreadGroups };
+      let unreadProximity = state.unreadProximity;
       if (nextOpen) {
         if (state.activeTab === 'direct' && state.selectedFriendId) {
           unreadDirect[state.selectedFriendId] = 0;
         } else if (state.activeTab === 'groups' && state.selectedGroupId) {
           unreadGroups[state.selectedGroupId] = 0;
+        } else if (state.activeTab === 'proximity') {
+          unreadProximity = 0;
         }
       }
       return {
         isOpen: nextOpen,
         unreadDirect,
         unreadGroups,
+        unreadProximity,
       };
     });
   },
@@ -228,17 +254,21 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
     set((state) => {
       const unreadDirect = { ...state.unreadDirect };
       const unreadGroups = { ...state.unreadGroups };
+      let unreadProximity = state.unreadProximity;
       if (open) {
         if (state.activeTab === 'direct' && state.selectedFriendId) {
           unreadDirect[state.selectedFriendId] = 0;
         } else if (state.activeTab === 'groups' && state.selectedGroupId) {
           unreadGroups[state.selectedGroupId] = 0;
+        } else if (state.activeTab === 'proximity') {
+          unreadProximity = 0;
         }
       }
       return {
         isOpen: open,
         unreadDirect,
         unreadGroups,
+        unreadProximity,
       };
     });
   },
@@ -247,15 +277,19 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
     set((state) => {
       const unreadDirect = { ...state.unreadDirect };
       const unreadGroups = { ...state.unreadGroups };
+      let unreadProximity = state.unreadProximity;
       if (tab === 'direct' && state.selectedFriendId) {
         unreadDirect[state.selectedFriendId] = 0;
       } else if (tab === 'groups' && state.selectedGroupId) {
         unreadGroups[state.selectedGroupId] = 0;
+      } else if (tab === 'proximity') {
+        unreadProximity = 0;
       }
       return {
         activeTab: tab,
         unreadDirect,
         unreadGroups,
+        unreadProximity,
       };
     });
   },
@@ -425,6 +459,33 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
     } catch (err) {
       console.warn('Socket sendGroupMessage failed:', err);
     }
+  },
+
+  sendProximityMessage: (content: string) => {
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    const user = getCurrentUser();
+
+    if (gameSocket.isConnected) {
+      try {
+        gameSocket.sendChatMessage('proximity', user.name, trimmed);
+        return;
+      } catch (err) {
+        console.warn('Socket sendChatMessage failed:', err);
+      }
+    }
+
+    const entry: ProximityMessage = {
+      id: `prox-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      channel: 'proximity',
+      sender: user.name,
+      content: trimmed,
+      created_at: new Date().toISOString(),
+    };
+
+    set((state) => ({
+      proximityMessages: [...state.proximityMessages.slice(-99), entry],
+    }));
   },
 
   createGroup: (name: string, initialMemberIds?: string[]) => {
@@ -681,6 +742,42 @@ export const useSocialStore = create<SocialState>()((set, get) => ({
           }
           return state;
         });
+        break;
+      }
+
+      case 'CHAT_MSG': {
+        const content = typeof msg.content === 'string' ? msg.content : '';
+        if (!content) break;
+        const entry: ProximityMessage = {
+          id: `prox-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          channel: msg.channel || 'proximity',
+          sender: msg.sender || 'Unknown',
+          content,
+          created_at: new Date().toISOString(),
+        };
+        set((state) => {
+          const isViewing = state.isOpen && state.activeTab === 'proximity';
+          return {
+            proximityMessages: [...state.proximityMessages.slice(-99), entry],
+            unreadProximity: isViewing ? 0 : state.unreadProximity + 1,
+          };
+        });
+        break;
+      }
+
+      case 'FRIEND_LOCATION_RESPONSE': {
+        if (!msg.friend_user_id) break;
+        set((state) => ({
+          friendLocations: {
+            ...state.friendLocations,
+            [msg.friend_user_id]: {
+              is_online: Boolean(msg.is_online),
+              pos_x: msg.pos_x ?? null,
+              pos_y: msg.pos_y ?? null,
+              region: msg.region ?? null,
+            },
+          },
+        }));
         break;
       }
     }
