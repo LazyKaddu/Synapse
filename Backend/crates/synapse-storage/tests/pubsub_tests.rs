@@ -1,4 +1,4 @@
-use synapse_protocol::{ChatMessageDto, SocialMessage};
+use synapse_protocol::{ChatMessageDto, SocialMessage, WorldPrefabDto};
 use synapse_storage::{
     calls_topic, social_topic, spatial_topic, InMemoryPubSubBus, PubSubPublisher,
     SocialPubSubEvent, SpatialPubSubEvent,
@@ -47,6 +47,45 @@ fn test_spatial_pubsub_event_roundtrip() {
     let chat_decoded: SpatialPubSubEvent =
         serde_json::from_str(&chat_json).expect("deserialize ProximityChat");
     assert_eq!(chat_decoded, chat_evt);
+
+    let prefab_placed = SpatialPubSubEvent::WorldPrefabPlaced {
+        origin_pod_id: "pod-c".to_string(),
+        chunk_x: 1,
+        chunk_y: 2,
+        prefab: WorldPrefabDto {
+            id: "550e8400-e29b-41d4-a716-446655440000".to_string(),
+            prefab_id: Some(9),
+            account_id: 42,
+            name: "Well".to_string(),
+            chunk_x: 1,
+            chunk_y: 2,
+            world_x: 20.0,
+            world_y: 40.0,
+            anchor_z: 0,
+            payload_base64: "AQID".to_string(),
+            created_at: "2026-12-03T12:00:00Z".to_string(),
+        },
+    };
+    let prefab_removed = SpatialPubSubEvent::WorldPrefabRemoved {
+        origin_pod_id: "pod-c".to_string(),
+        chunk_x: 1,
+        chunk_y: 2,
+        id: "550e8400-e29b-41d4-a716-446655440000".to_string(),
+    };
+    let action_evt = SpatialPubSubEvent::CharacterActionBroadcast {
+        origin_pod_id: "pod-c".to_string(),
+        chunk_x: 1,
+        chunk_y: 2,
+        character_id: 77,
+        action_id: 2,
+    };
+
+    for evt in [prefab_placed, prefab_removed, action_evt] {
+        assert_eq!(evt.origin_pod_id(), "pod-c");
+        let encoded = serde_json::to_string(&evt).expect("serialize");
+        let decoded: SpatialPubSubEvent = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded, evt);
+    }
 }
 
 #[test]

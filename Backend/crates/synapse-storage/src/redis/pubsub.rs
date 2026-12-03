@@ -4,7 +4,7 @@ use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 use synapse_common::{Result, SynapseError};
-use synapse_protocol::SocialMessage;
+use synapse_protocol::{SocialMessage, WorldPrefabDto};
 use tokio::sync::broadcast;
 
 #[inline]
@@ -61,6 +61,25 @@ pub enum SpatialPubSubEvent {
         chunk_x: i32,
         chunk_y: i32,
     },
+    WorldPrefabPlaced {
+        origin_pod_id: String,
+        chunk_x: i32,
+        chunk_y: i32,
+        prefab: WorldPrefabDto,
+    },
+    WorldPrefabRemoved {
+        origin_pod_id: String,
+        chunk_x: i32,
+        chunk_y: i32,
+        id: String,
+    },
+    CharacterActionBroadcast {
+        origin_pod_id: String,
+        chunk_x: i32,
+        chunk_y: i32,
+        character_id: i64,
+        action_id: u32,
+    },
 }
 
 impl SpatialPubSubEvent {
@@ -70,6 +89,9 @@ impl SpatialPubSubEvent {
             SpatialPubSubEvent::ProximityChat { origin_pod_id, .. } => origin_pod_id,
             SpatialPubSubEvent::NpcMovement { origin_pod_id, .. } => origin_pod_id,
             SpatialPubSubEvent::NpcDespawn { origin_pod_id, .. } => origin_pod_id,
+            SpatialPubSubEvent::WorldPrefabPlaced { origin_pod_id, .. } => origin_pod_id,
+            SpatialPubSubEvent::WorldPrefabRemoved { origin_pod_id, .. } => origin_pod_id,
+            SpatialPubSubEvent::CharacterActionBroadcast { origin_pod_id, .. } => origin_pod_id,
         }
     }
 }
