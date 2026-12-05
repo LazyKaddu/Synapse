@@ -100,6 +100,8 @@ pub enum SocialMessage {
     VoiceSyncRooms {
         sfu_url: String,
         publish_room: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layer_id: Option<u32>,
         rooms: Vec<VoiceRoomToken>,
     },
 
@@ -109,6 +111,9 @@ pub enum SocialMessage {
         join: Vec<VoiceRoomToken>,
         leave: Vec<String>,
     },
+
+    #[serde(rename = "SWITCH_LAYER")]
+    SwitchLayer { layer_id: u32 },
 
     #[serde(rename = "VOICE_SET_TRACKS")]
     VoiceSetTracks { subscribe_to: Vec<String> },

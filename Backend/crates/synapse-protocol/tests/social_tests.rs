@@ -34,6 +34,7 @@ fn test_voice_sync_rooms_message_serialization() {
     let msg = SocialMessage::VoiceSyncRooms {
         sfu_url: "wss://sfu.game.com".to_string(),
         publish_room: "chunk_room_1_0_0".to_string(),
+        layer_id: None,
         rooms: vec![
             VoiceRoomToken {
                 room_name: "chunk_room_1_0_0".to_string(),
@@ -49,9 +50,35 @@ fn test_voice_sync_rooms_message_serialization() {
     assert!(json.contains(r#""type":"VOICE_SYNC_ROOMS""#));
     assert!(json.contains(r#""publish_room":"chunk_room_1_0_0""#));
     assert!(json.contains(r#""room_name":"chunk_room_1_1_0""#));
+    assert!(!json.contains("layer_id"));
 
     let deserialized: SocialMessage = serde_json::from_str(&json).expect("deserialize failed");
     assert_eq!(msg, deserialized);
+}
+
+#[test]
+fn test_voice_sync_rooms_with_layer_id_and_switch_layer() {
+    let sync_msg = SocialMessage::VoiceSyncRooms {
+        sfu_url: "wss://sfu.game.com".to_string(),
+        publish_room: "chunk_room_1_l2_0_0".to_string(),
+        layer_id: Some(2),
+        rooms: vec![VoiceRoomToken {
+            room_name: "chunk_room_1_l2_0_0".to_string(),
+            token: "tok_l2".to_string(),
+        }],
+    };
+    let sync_json = serde_json::to_string(&sync_msg).expect("serialize failed");
+    assert!(sync_json.contains(r#""layer_id":2"#));
+    let sync_back: SocialMessage = serde_json::from_str(&sync_json).expect("deserialize failed");
+    assert_eq!(sync_msg, sync_back);
+
+    let switch_msg = SocialMessage::SwitchLayer { layer_id: 3 };
+    let switch_json = serde_json::to_string(&switch_msg).expect("serialize failed");
+    assert!(switch_json.contains(r#""type":"SWITCH_LAYER""#));
+    assert!(switch_json.contains(r#""layer_id":3"#));
+    let switch_back: SocialMessage =
+        serde_json::from_str(&switch_json).expect("deserialize failed");
+    assert_eq!(switch_msg, switch_back);
 }
 
 #[test]
