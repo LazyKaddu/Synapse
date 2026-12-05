@@ -76,6 +76,7 @@ interface ParticipantVoiceState {
 class VoiceManager {
   private rooms: Map<string, LiveKitRoom> = new Map();
   private publishRoomName: string | null = null;
+  private currentLayerId: number | null = null;
   private sfuUrl: string | null = null;
   private livekit: LiveKitModule | null = null;
   private config: VoiceConfig | null = null;
@@ -468,6 +469,7 @@ class VoiceManager {
 
       this.isConnecting = true;
       this.sfuUrl = message.sfu_url;
+      this.currentLayerId = message.layer_id ?? null;
 
       try {
         await this.ensureLiveKitModule();
@@ -608,6 +610,10 @@ class VoiceManager {
     return this.publishRoomName;
   }
 
+  getLayerId(): number | null {
+    return this.currentLayerId;
+  }
+
   async disconnect(): Promise<void> {
     this.stopVolumeMonitoring();
 
@@ -632,6 +638,7 @@ class VoiceManager {
     this.participantStates.clear();
     this.localParticipant = null;
     this.publishRoomName = null;
+    this.currentLayerId = null;
     this.sfuUrl = null;
     this.config = null;
     this.subscribedIdentities = null;

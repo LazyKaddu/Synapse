@@ -408,11 +408,13 @@ describe('GameSocketClient & VoiceManager', () => {
         type: 'VOICE_SYNC_ROOMS',
         sfu_url: 'wss://livekit.local',
         publish_room: 'chunk_0_0',
+        layer_id: 2,
         rooms: initialRooms,
       });
 
       assert.equal(voiceManager.getActiveRoomNames().length, 9);
       assert.equal(voiceManager.getPublishRoomName(), 'chunk_0_0');
+      assert.equal(voiceManager.getLayerId(), 2);
       assert.equal(getUserMediaCalls, 1);
 
       for (const room of createdRooms) {
@@ -470,6 +472,7 @@ describe('GameSocketClient & VoiceManager', () => {
       await voiceManager.disconnect();
       assert.equal(voiceManager.getActiveRoomNames().length, 0);
       assert.equal(voiceManager.connected, false);
+      assert.equal(voiceManager.getLayerId(), null);
     } finally {
       await voiceManager.disconnect();
       vmInternal.livekit = origLivekit;
@@ -482,5 +485,16 @@ describe('GameSocketClient & VoiceManager', () => {
         });
       }
     }
+  });
+
+  it('accepts SwitchLayerMessage in SocialMessage and sends SWITCH_LAYER', () => {
+    const msg: SocialMessage = {
+      type: 'SWITCH_LAYER',
+      layer_id: 1,
+    };
+    client.sendSocialJson(msg);
+
+    const sent = MockWebSocket.lastInstance!.sent.map((s) => JSON.parse(String(s)));
+    assert.deepEqual(sent[0], { type: 'SWITCH_LAYER', layer_id: 1 });
   });
 });

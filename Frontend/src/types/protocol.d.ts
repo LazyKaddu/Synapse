@@ -499,7 +499,13 @@ export interface VoiceSyncRoomsMessage {
   type: 'VOICE_SYNC_ROOMS';
   sfu_url: string;
   publish_room: string;
+  layer_id?: number;
   rooms: VoiceRoomToken[];
+}
+
+export interface SwitchLayerMessage {
+  type: 'SWITCH_LAYER';
+  layer_id: number;
 }
 
 export interface VoiceRoomsDeltaMessage {
@@ -714,6 +720,7 @@ export type SocialMessage =
   | VoiceSyncRoomsMessage
   | VoiceRoomsDeltaMessage
   | VoiceSetTracksMessage
+  | SwitchLayerMessage
   | ChatMsgMessage
   | PhoneRingMessage
   | PhoneAnswerMessage
