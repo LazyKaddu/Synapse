@@ -16,6 +16,7 @@ world_seed = 133742
 max_voice_tracks = 50
 voice_hysteresis_max = 60
 mega_crowd_threshold = 500
+layer_overflow_threshold = 250
 flush_interval_secs = 180
 
 [telemetry]
