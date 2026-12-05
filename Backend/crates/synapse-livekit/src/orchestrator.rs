@@ -31,6 +31,14 @@ impl LiveKitRoomOrchestrator {
         format!("chunk_room_{}_{}_{}", shard_id, coord.x, coord.y)
     }
 
+    pub fn chunk_layer_room_name(shard_id: i32, layer_id: u32, coord: ChunkCoord) -> String {
+        if layer_id == 0 {
+            Self::chunk_room_name(shard_id, coord)
+        } else {
+            format!("chunk_room_{}_l{}_{}_{}", shard_id, layer_id, coord.x, coord.y)
+        }
+    }
+
     pub fn player_identity(character_id: i64) -> String {
         player_identity(character_id)
     }
@@ -77,7 +85,27 @@ impl LiveKitRoomOrchestrator {
         population: usize,
         mega_crowd_threshold: usize,
     ) -> Result<String> {
-        let room_name = Self::chunk_room_name(shard_id, coord);
+        self.mint_layer_chunk_token(
+            participant_id,
+            shard_id,
+            0,
+            coord,
+            population,
+            mega_crowd_threshold,
+        )
+    }
+
+    /// Mints proximity voice chat token for a specific layer, downgrading to listen-only if population exceeds mega-crowd threshold.
+    pub fn mint_layer_chunk_token(
+        &self,
+        participant_id: &str,
+        shard_id: i32,
+        layer_id: u32,
+        coord: ChunkCoord,
+        population: usize,
+        mega_crowd_threshold: usize,
+    ) -> Result<String> {
+        let room_name = Self::chunk_layer_room_name(shard_id, layer_id, coord);
         let can_publish = population <= mega_crowd_threshold;
         let can_subscribe = true;
 
@@ -98,7 +126,7 @@ impl LiveKitRoomOrchestrator {
         )
     }
 
-    /// Mints proximity voice tokens for all 9 chunks in the 3x3 Area of Interest around `center`.
+    /// Mints proximity voice tokens for all 9 chunks in the 3x3 Area of Interest around `center` on layer 0.
     /// Each entry is `(room_name, token)`, with `can_publish = population <= mega_crowd_threshold`
     /// and `can_subscribe = true` so the client can hand off mic publishing without reconnecting.
     pub fn mint_3x3_chunk_tokens(
@@ -109,17 +137,38 @@ impl LiveKitRoomOrchestrator {
         chunk_populations: &HashMap<ChunkCoord, usize>,
         mega_crowd_threshold: usize,
     ) -> Result<Vec<(String, String)>> {
-        let coords = AreaOfInterest::get_3x3_grid(center);
-        self.mint_rooms_for_coords(
+        self.mint_3x3_layer_tokens(
             participant_id,
             shard_id,
+            0,
+            center,
+            chunk_populations,
+            mega_crowd_threshold,
+        )
+    }
+
+    /// Mints proximity voice tokens for all 9 chunks in the 3x3 Area of Interest around `center` on `layer_id`.
+    pub fn mint_3x3_layer_tokens(
+        &self,
+        participant_id: &str,
+        shard_id: i32,
+        layer_id: u32,
+        center: ChunkCoord,
+        chunk_populations: &HashMap<ChunkCoord, usize>,
+        mega_crowd_threshold: usize,
+    ) -> Result<Vec<(String, String)>> {
+        let coords = AreaOfInterest::get_3x3_grid(center);
+        self.mint_layer_rooms_for_coords(
+            participant_id,
+            shard_id,
+            layer_id,
             &coords,
             chunk_populations,
             mega_crowd_threshold,
         )
     }
 
-    /// Mints proximity voice tokens for an arbitrary slice of chunk coordinates (e.g. `GridDelta.to_subscribe`).
+    /// Mints proximity voice tokens for an arbitrary slice of chunk coordinates (e.g. `GridDelta.to_subscribe`) on layer 0.
     /// Each entry is `(room_name, token)`.
     pub fn mint_rooms_for_coords(
         &self,
@@ -129,13 +178,34 @@ impl LiveKitRoomOrchestrator {
         chunk_populations: &HashMap<ChunkCoord, usize>,
         mega_crowd_threshold: usize,
     ) -> Result<Vec<(String, String)>> {
+        self.mint_layer_rooms_for_coords(
+            participant_id,
+            shard_id,
+            0,
+            coords,
+            chunk_populations,
+            mega_crowd_threshold,
+        )
+    }
+
+    /// Mints proximity voice tokens for an arbitrary slice of chunk coordinates on `layer_id`.
+    pub fn mint_layer_rooms_for_coords(
+        &self,
+        participant_id: &str,
+        shard_id: i32,
+        layer_id: u32,
+        coords: &[ChunkCoord],
+        chunk_populations: &HashMap<ChunkCoord, usize>,
+        mega_crowd_threshold: usize,
+    ) -> Result<Vec<(String, String)>> {
         let mut tokens = Vec::with_capacity(coords.len());
         for &coord in coords {
-            let room_name = Self::chunk_room_name(shard_id, coord);
+            let room_name = Self::chunk_layer_room_name(shard_id, layer_id, coord);
             let population = chunk_populations.get(&coord).copied().unwrap_or(0);
-            let token = self.mint_chunk_token(
+            let token = self.mint_layer_chunk_token(
                 participant_id,
                 shard_id,
+                layer_id,
                 coord,
                 population,
                 mega_crowd_threshold,
