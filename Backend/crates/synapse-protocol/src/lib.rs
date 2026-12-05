@@ -15,5 +15,5 @@ pub use rest::{
 };
 pub use social::{
     ChatMessageDto, FriendDto, FriendRequestDto, GroupDto, GroupMemberDto, SocialMessage,
-    WorldPrefabDto,
+    VoiceRoomToken, WorldPrefabDto,
 };

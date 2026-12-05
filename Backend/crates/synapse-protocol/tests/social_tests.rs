@@ -1,6 +1,6 @@
 use synapse_protocol::{
     ChatMessageDto, FriendDto, FriendRequestDto, GroupDto, GroupMemberDto, SocialMessage,
-    WorldPrefabDto,
+    VoiceRoomToken, WorldPrefabDto,
 };
 
 #[test]
@@ -24,6 +24,51 @@ fn test_voice_set_tracks_message_serialization() {
     };
     let json = serde_json::to_string(&msg).expect("serialize failed");
     assert!(json.contains(r#""type":"VOICE_SET_TRACKS""#));
+
+    let deserialized: SocialMessage = serde_json::from_str(&json).expect("deserialize failed");
+    assert_eq!(msg, deserialized);
+}
+
+#[test]
+fn test_voice_sync_rooms_message_serialization() {
+    let msg = SocialMessage::VoiceSyncRooms {
+        sfu_url: "wss://sfu.game.com".to_string(),
+        publish_room: "chunk_room_1_0_0".to_string(),
+        rooms: vec![
+            VoiceRoomToken {
+                room_name: "chunk_room_1_0_0".to_string(),
+                token: "tok_center".to_string(),
+            },
+            VoiceRoomToken {
+                room_name: "chunk_room_1_1_0".to_string(),
+                token: "tok_east".to_string(),
+            },
+        ],
+    };
+    let json = serde_json::to_string(&msg).expect("serialize failed");
+    assert!(json.contains(r#""type":"VOICE_SYNC_ROOMS""#));
+    assert!(json.contains(r#""publish_room":"chunk_room_1_0_0""#));
+    assert!(json.contains(r#""room_name":"chunk_room_1_1_0""#));
+
+    let deserialized: SocialMessage = serde_json::from_str(&json).expect("deserialize failed");
+    assert_eq!(msg, deserialized);
+}
+
+#[test]
+fn test_voice_rooms_delta_message_serialization() {
+    let msg = SocialMessage::VoiceRoomsDelta {
+        publish_room: "chunk_room_1_1_0".to_string(),
+        join: vec![VoiceRoomToken {
+            room_name: "chunk_room_1_2_0".to_string(),
+            token: "tok_new".to_string(),
+        }],
+        leave: vec!["chunk_room_1_-1_0".to_string()],
+    };
+    let json = serde_json::to_string(&msg).expect("serialize failed");
+    assert!(json.contains(r#""type":"VOICE_ROOMS_DELTA""#));
+    assert!(json.contains(r#""publish_room":"chunk_room_1_1_0""#));
+    assert!(json.contains("chunk_room_1_2_0"));
+    assert!(json.contains("chunk_room_1_-1_0"));
 
     let deserialized: SocialMessage = serde_json::from_str(&json).expect("deserialize failed");
     assert_eq!(msg, deserialized);
