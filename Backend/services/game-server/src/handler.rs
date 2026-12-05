@@ -439,8 +439,12 @@ async fn handle_socket(
     let initial_pos = WorldPos::new(character.pos_x, character.pos_y);
     let initial_chunk = initial_pos.to_chunk(state.config.game_server.chunk_size as f32);
 
-    // Register active player in RAM Spatial Grid
-    let session = PlayerSession::new(
+    // Assign overflow layer for initial chunk & register active player in RAM Spatial Grid
+    let assigned_layer = state.grid.assign_layer_for_chunk(
+        initial_chunk,
+        state.config.game_server.layer_overflow_threshold,
+    );
+    let mut session = PlayerSession::new(
         character_id,
         character.account_id,
         character.shard_id,
@@ -449,6 +453,7 @@ async fn handle_socket(
         initial_chunk,
         tx.clone(),
     );
+    session.layer_id = assigned_layer;
     state.grid.insert_player(session);
 
     // Register active player in SocialManager (sends initial friend & group list sync)
@@ -508,6 +513,7 @@ async fn handle_socket(
         &state.livekit,
         character_id,
         character.shard_id,
+        assigned_layer,
         initial_chunk,
         state.config.game_server.mega_crowd_threshold,
     ) {
@@ -568,18 +574,16 @@ async fn handle_socket(
                                     chunk_size,
                                 ) {
                                     // Chunk boundary crossed! Handle lazy audio room transition
-                                    if let Some(new_chunk) = state_clone
+                                    if let Some((new_chunk, layer_id)) = state_clone
                                         .grid
                                         .sessions
                                         .get(&character_id)
-                                        .map(|s| s.current_chunk)
+                                        .map(|s| (s.current_chunk, s.layer_id))
                                     {
                                         let pop = state_clone
                                             .grid
-                                            .chunk_players
-                                            .get(&new_chunk)
-                                            .map(|p| p.len())
-                                            .unwrap_or(1);
+                                            .count_players_in_chunk_layer(new_chunk, layer_id)
+                                            .max(1);
                                         let _ = state_clone
                                             .livekit
                                             .handle_chunk_population_change(
@@ -595,6 +599,7 @@ async fn handle_socket(
                                                 &state_clone.livekit,
                                                 character_id,
                                                 character.shard_id,
+                                                layer_id,
                                                 new_chunk,
                                                 state_clone.config.game_server.mega_crowd_threshold,
                                             )
@@ -735,6 +740,37 @@ async fn handle_socket(
                                         state_clone.grid.sessions.get(&character_id)
                                     {
                                         session.send(OutgoingMessage::Text(resp_json));
+                                    }
+                                }
+                            }
+                            SocialMessage::SwitchLayer { layer_id } => {
+                                if state_clone.grid.switch_player_layer(character_id, *layer_id) {
+                                    if let Some(chunk) = state_clone
+                                        .grid
+                                        .sessions
+                                        .get(&character_id)
+                                        .map(|s| s.current_chunk)
+                                    {
+                                        if let Some(voice_sync) =
+                                            crate::engine::loop_tick::build_voice_sync_rooms(
+                                                &state_clone.grid,
+                                                &state_clone.livekit,
+                                                character_id,
+                                                character.shard_id,
+                                                *layer_id,
+                                                chunk,
+                                                state_clone.config.game_server.mega_crowd_threshold,
+                                            )
+                                        {
+                                            if let Ok(resp_json) = serde_json::to_string(&voice_sync)
+                                            {
+                                                if let Some(session) =
+                                                    state_clone.grid.sessions.get(&character_id)
+                                                {
+                                                    session.send(OutgoingMessage::Text(resp_json));
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

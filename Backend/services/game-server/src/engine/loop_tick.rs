@@ -14,14 +14,14 @@ use synapse_spatial::{
 
 const DEFAULT_MEGA_CROWD_THRESHOLD: usize = 500;
 
-pub(crate) fn chunk_populations_for(
+pub(crate) fn chunk_populations_for_layer(
     grid: &SpatialGrid,
+    layer_id: u32,
     coords: &[ChunkCoord],
 ) -> HashMap<ChunkCoord, usize> {
     let mut pops = HashMap::with_capacity(coords.len());
     for &c in coords {
-        let count = grid.chunk_players.get(&c).map(|p| p.len()).unwrap_or(0);
-        pops.insert(c, count);
+        pops.insert(c, grid.count_players_in_chunk_layer(c, layer_id));
     }
     pops
 }
@@ -31,14 +31,22 @@ pub(crate) fn build_voice_sync_rooms(
     livekit: &LiveKitRoomOrchestrator,
     character_id: i64,
     shard_id: i32,
+    layer_id: u32,
     center: ChunkCoord,
     mega_crowd_threshold: usize,
 ) -> Option<SocialMessage> {
     let coords = AreaOfInterest::get_3x3_grid(center);
-    let pops = chunk_populations_for(grid, &coords);
+    let pops = chunk_populations_for_layer(grid, layer_id, &coords);
     let participant_id = LiveKitRoomOrchestrator::player_identity(character_id);
     let minted = livekit
-        .mint_3x3_chunk_tokens(&participant_id, shard_id, center, &pops, mega_crowd_threshold)
+        .mint_3x3_layer_tokens(
+            &participant_id,
+            shard_id,
+            layer_id,
+            center,
+            &pops,
+            mega_crowd_threshold,
+        )
         .ok()?;
     let rooms = minted
         .into_iter()
@@ -46,26 +54,30 @@ pub(crate) fn build_voice_sync_rooms(
         .collect();
     Some(SocialMessage::VoiceSyncRooms {
         sfu_url: livekit.sfu_url().to_string(),
-        publish_room: LiveKitRoomOrchestrator::chunk_room_name(shard_id, center),
+        publish_room: LiveKitRoomOrchestrator::chunk_layer_room_name(shard_id, layer_id, center),
         rooms,
+        layer_id: Some(layer_id),
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_voice_rooms_delta(
     grid: &SpatialGrid,
     livekit: &LiveKitRoomOrchestrator,
     character_id: i64,
     shard_id: i32,
+    layer_id: u32,
     new_chunk: ChunkCoord,
     delta: &GridDelta,
     mega_crowd_threshold: usize,
 ) -> Option<SocialMessage> {
-    let pops = chunk_populations_for(grid, &delta.to_subscribe);
+    let pops = chunk_populations_for_layer(grid, layer_id, &delta.to_subscribe);
     let participant_id = LiveKitRoomOrchestrator::player_identity(character_id);
     let minted = livekit
-        .mint_rooms_for_coords(
+        .mint_layer_rooms_for_coords(
             &participant_id,
             shard_id,
+            layer_id,
             &delta.to_subscribe,
             &pops,
             mega_crowd_threshold,
@@ -78,10 +90,12 @@ pub(crate) fn build_voice_rooms_delta(
     let leave = delta
         .to_unsubscribe
         .iter()
-        .map(|c| LiveKitRoomOrchestrator::chunk_room_name(shard_id, *c))
+        .map(|c| LiveKitRoomOrchestrator::chunk_layer_room_name(shard_id, layer_id, *c))
         .collect();
     Some(SocialMessage::VoiceRoomsDelta {
-        publish_room: LiveKitRoomOrchestrator::chunk_room_name(shard_id, new_chunk),
+        publish_room: LiveKitRoomOrchestrator::chunk_layer_room_name(
+            shard_id, layer_id, new_chunk,
+        ),
         join,
         leave,
     })
@@ -93,17 +107,18 @@ pub(crate) fn build_voice_rooms_delta(
 pub fn run_audio_culling_tick(grid: &SpatialGrid, audio_culler: &AudioCuller) {
     let player_ids: Vec<i64> = grid.sessions.iter().map(|s| *s.key()).collect();
     for character_id in player_ids {
-        let Some((pos, chunk, prev_tracks)) = grid.sessions.get(&character_id).map(|s| {
+        let Some((pos, chunk, layer_id, prev_tracks)) = grid.sessions.get(&character_id).map(|s| {
             (
                 s.position,
                 s.current_chunk,
+                s.layer_id,
                 s.subscribed_audio_tracks.clone(),
             )
         }) else {
             continue;
         };
 
-        let mut candidates = grid.get_nearby_candidates(chunk);
+        let mut candidates = grid.get_nearby_candidates_in_layer(chunk, layer_id);
         candidates.retain(|(id, _)| *id != character_id as u32);
         let culled_tracks = audio_culler.cull_audio_tracks(&pos, &prev_tracks, candidates);
 
@@ -129,14 +144,14 @@ use tokio::time::interval;
 
 /// Simulates one 60Hz tick for all connected players and, on broadcast ticks,
 /// emits `PlayerStateAck` (0x13) to each player and `NeighborMovement` (0x10)
-/// to AOI subscribers. Returns any chunk crossings `(character_id, shard_id, new_chunk, delta)`.
+/// to AOI subscribers. Returns any chunk crossings `(character_id, shard_id, layer_id, new_chunk, delta)`.
 pub fn simulate_and_broadcast_tick(
     grid: &SpatialGrid,
     collision: &CollisionEngine,
     tick_counter: u64,
     chunk_size: f32,
     broadcast_interval_ticks: u64,
-) -> Vec<(i64, i32, ChunkCoord, GridDelta)> {
+) -> Vec<(i64, i32, u32, ChunkCoord, GridDelta)> {
     // 1. Simulate queued inputs at 60Hz
     let player_ids: Vec<i64> = grid.sessions.iter().map(|s| *s.key()).collect();
     let mut crossings = Vec::new();
@@ -220,6 +235,7 @@ pub fn simulate_and_broadcast_tick(
                     crossings.push((
                         character_id,
                         session.shard_id,
+                        session.layer_id,
                         session.current_chunk,
                         delta,
                     ));
@@ -264,7 +280,7 @@ pub fn simulate_and_broadcast_tick(
         };
         let neighbor_bytes = neighbor_packet.encode();
 
-        let subscribers = grid.get_chunk_subscribers(current_chunk);
+        let subscribers = grid.get_chunk_subscribers_in_layer(current_chunk, session.layer_id);
         for sub_id in subscribers {
             if sub_id != character_id {
                 if let Some(target_session) = grid.sessions.get(&sub_id) {
@@ -293,12 +309,13 @@ pub async fn simulate_and_broadcast_tick_with_pubsub(
     let crossings =
         simulate_and_broadcast_tick(grid, collision, server_tick, chunk_size, broadcast_interval);
 
-    for (character_id, shard_id, new_chunk, delta) in crossings {
+    for (character_id, shard_id, layer_id, new_chunk, delta) in crossings {
         if let Some(voice_delta) = build_voice_rooms_delta(
             grid,
             livekit,
             character_id,
             shard_id,
+            layer_id,
             new_chunk,
             &delta,
             DEFAULT_MEGA_CROWD_THRESHOLD,
@@ -681,5 +698,54 @@ mod tests {
             .subscribed_audio_tracks
             .clone();
         assert_eq!(persisted, vec![20]);
+    }
+
+    #[test]
+    fn test_build_voice_sync_rooms_and_delta_respect_layer_id() {
+        let grid = SpatialGrid::new();
+        let livekit = test_livekit();
+        let chunk = ChunkCoord::new(0, 0);
+
+        let msg = build_voice_sync_rooms(&grid, &livekit, 42, 1, 2, chunk, 500)
+            .expect("voice sync rooms");
+        match msg {
+            SocialMessage::VoiceSyncRooms {
+                publish_room,
+                rooms,
+                layer_id,
+                ..
+            } => {
+                assert_eq!(layer_id, Some(2));
+                assert_eq!(publish_room, "chunk_room_1_l2_0_0");
+                assert_eq!(rooms.len(), 9);
+                assert!(rooms.iter().any(|r| r.room_name == "chunk_room_1_l2_1_1"));
+            }
+            other => panic!("expected VoiceSyncRooms, got {:?}", other),
+        }
+
+        let delta = AreaOfInterest::calculate_diff(ChunkCoord::new(0, 0), ChunkCoord::new(1, 0));
+        let delta_msg = build_voice_rooms_delta(
+            &grid,
+            &livekit,
+            42,
+            1,
+            2,
+            ChunkCoord::new(1, 0),
+            &delta,
+            500,
+        )
+        .expect("voice rooms delta");
+        match delta_msg {
+            SocialMessage::VoiceRoomsDelta {
+                publish_room,
+                join,
+                leave,
+            } => {
+                assert_eq!(publish_room, "chunk_room_1_l2_1_0");
+                assert!(join.iter().any(|r| r.room_name == "chunk_room_1_l2_2_0"));
+                assert!(leave.iter().any(|r| r == "chunk_room_1_l2_-1_0"));
+            }
+            other => panic!("expected VoiceRoomsDelta, got {:?}", other),
+        }
     }
 }

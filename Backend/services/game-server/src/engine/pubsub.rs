@@ -56,7 +56,7 @@ pub fn handle_spatial_pubsub_payload(local_pod_id: &str, grid: &SpatialGrid, pay
             };
             let bytes = packet.encode();
 
-            let subscribers = grid.get_chunk_subscribers(chunk);
+            let subscribers = grid.get_chunk_subscribers_in_layer(chunk, 0);
             for sub_id in subscribers {
                 if sub_id != player_id as i64 {
                     if let Some(target_session) = grid.sessions.get(&sub_id) {
