@@ -484,10 +484,29 @@ export interface ChatMessageDto {
 }
 
 // Social Plane WebSocket Messages
+export interface VoiceRoomToken {
+  room_name: string;
+  token: string;
+}
+
 export interface VoiceJoinMessage {
   type: 'VOICE_JOIN';
   sfu_url: string;
   token: string;
+}
+
+export interface VoiceSyncRoomsMessage {
+  type: 'VOICE_SYNC_ROOMS';
+  sfu_url: string;
+  publish_room: string;
+  rooms: VoiceRoomToken[];
+}
+
+export interface VoiceRoomsDeltaMessage {
+  type: 'VOICE_ROOMS_DELTA';
+  publish_room: string;
+  join: VoiceRoomToken[];
+  leave: string[];
 }
 
 export interface VoiceSetTracksMessage {
@@ -692,6 +711,8 @@ export interface FriendLocationResponseMessage {
 
 export type SocialMessage =
   | VoiceJoinMessage
+  | VoiceSyncRoomsMessage
+  | VoiceRoomsDeltaMessage
   | VoiceSetTracksMessage
   | ChatMsgMessage
   | PhoneRingMessage
