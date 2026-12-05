@@ -2,28 +2,144 @@ use crate::engine::grid::SpatialGrid;
 use crate::engine::npc::NpcManager;
 use crate::engine::pubsub::PubSubContext;
 use crate::engine::session::{OutgoingMessage, QueuedInput, MAX_INPUT_DT_MS};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use synapse_common::AppConfig;
 use synapse_livekit::LiveKitRoomOrchestrator;
-use synapse_protocol::{ServerBinaryPacket, SocialMessage};
-use synapse_spatial::{AudioCuller, ChunkCoord, CollisionEngine, WorldNoise, WorldPos};
+use synapse_protocol::{ServerBinaryPacket, SocialMessage, VoiceRoomToken};
+use synapse_spatial::{
+    AreaOfInterest, AudioCuller, ChunkCoord, CollisionEngine, GridDelta, WorldNoise, WorldPos,
+};
+
+const DEFAULT_MEGA_CROWD_THRESHOLD: usize = 500;
+
+pub(crate) fn chunk_populations_for(
+    grid: &SpatialGrid,
+    coords: &[ChunkCoord],
+) -> HashMap<ChunkCoord, usize> {
+    let mut pops = HashMap::with_capacity(coords.len());
+    for &c in coords {
+        let count = grid.chunk_players.get(&c).map(|p| p.len()).unwrap_or(0);
+        pops.insert(c, count);
+    }
+    pops
+}
+
+pub(crate) fn build_voice_sync_rooms(
+    grid: &SpatialGrid,
+    livekit: &LiveKitRoomOrchestrator,
+    character_id: i64,
+    shard_id: i32,
+    center: ChunkCoord,
+    mega_crowd_threshold: usize,
+) -> Option<SocialMessage> {
+    let coords = AreaOfInterest::get_3x3_grid(center);
+    let pops = chunk_populations_for(grid, &coords);
+    let participant_id = LiveKitRoomOrchestrator::player_identity(character_id);
+    let minted = livekit
+        .mint_3x3_chunk_tokens(&participant_id, shard_id, center, &pops, mega_crowd_threshold)
+        .ok()?;
+    let rooms = minted
+        .into_iter()
+        .map(|(room_name, token)| VoiceRoomToken { room_name, token })
+        .collect();
+    Some(SocialMessage::VoiceSyncRooms {
+        sfu_url: livekit.sfu_url().to_string(),
+        publish_room: LiveKitRoomOrchestrator::chunk_room_name(shard_id, center),
+        rooms,
+    })
+}
+
+pub(crate) fn build_voice_rooms_delta(
+    grid: &SpatialGrid,
+    livekit: &LiveKitRoomOrchestrator,
+    character_id: i64,
+    shard_id: i32,
+    new_chunk: ChunkCoord,
+    delta: &GridDelta,
+    mega_crowd_threshold: usize,
+) -> Option<SocialMessage> {
+    let pops = chunk_populations_for(grid, &delta.to_subscribe);
+    let participant_id = LiveKitRoomOrchestrator::player_identity(character_id);
+    let minted = livekit
+        .mint_rooms_for_coords(
+            &participant_id,
+            shard_id,
+            &delta.to_subscribe,
+            &pops,
+            mega_crowd_threshold,
+        )
+        .ok()?;
+    let join = minted
+        .into_iter()
+        .map(|(room_name, token)| VoiceRoomToken { room_name, token })
+        .collect();
+    let leave = delta
+        .to_unsubscribe
+        .iter()
+        .map(|c| LiveKitRoomOrchestrator::chunk_room_name(shard_id, *c))
+        .collect();
+    Some(SocialMessage::VoiceRoomsDelta {
+        publish_room: LiveKitRoomOrchestrator::chunk_room_name(shard_id, new_chunk),
+        join,
+        leave,
+    })
+}
+
+/// Runs one audio-culling pass across all local sessions, persisting
+/// `culled_tracks` back into `session.subscribed_audio_tracks` for hysteresis
+/// and emitting `VOICE_SET_TRACKS` with `player_{id}` identities.
+pub fn run_audio_culling_tick(grid: &SpatialGrid, audio_culler: &AudioCuller) {
+    let player_ids: Vec<i64> = grid.sessions.iter().map(|s| *s.key()).collect();
+    for character_id in player_ids {
+        let Some((pos, chunk, prev_tracks)) = grid.sessions.get(&character_id).map(|s| {
+            (
+                s.position,
+                s.current_chunk,
+                s.subscribed_audio_tracks.clone(),
+            )
+        }) else {
+            continue;
+        };
+
+        let mut candidates = grid.get_nearby_candidates(chunk);
+        candidates.retain(|(id, _)| *id != character_id as u32);
+        let culled_tracks = audio_culler.cull_audio_tracks(&pos, &prev_tracks, candidates);
+
+        let track_names: Vec<String> = culled_tracks
+            .iter()
+            .map(|id| LiveKitRoomOrchestrator::player_identity(*id as i64))
+            .collect();
+
+        let voice_msg = SocialMessage::VoiceSetTracks {
+            subscribe_to: track_names,
+        };
+
+        if let Some(mut session) = grid.sessions.get_mut(&character_id) {
+            session.subscribed_audio_tracks = culled_tracks;
+            if let Ok(json_str) = serde_json::to_string(&voice_msg) {
+                session.send(OutgoingMessage::Text(json_str));
+            }
+        }
+    }
+}
 use synapse_storage::{spatial_topic, RedisStateCache, SpatialPubSubEvent, WarmPlayerState};
 use tokio::time::interval;
 
 /// Simulates one 60Hz tick for all connected players and, on broadcast ticks,
 /// emits `PlayerStateAck` (0x13) to each player and `NeighborMovement` (0x10)
-/// to AOI subscribers.
+/// to AOI subscribers. Returns any chunk crossings `(character_id, shard_id, new_chunk, delta)`.
 pub fn simulate_and_broadcast_tick(
     grid: &SpatialGrid,
     collision: &CollisionEngine,
     tick_counter: u64,
     chunk_size: f32,
     broadcast_interval_ticks: u64,
-) {
+) -> Vec<(i64, i32, ChunkCoord, GridDelta)> {
     // 1. Simulate queued inputs at 60Hz
     let player_ids: Vec<i64> = grid.sessions.iter().map(|s| *s.key()).collect();
+    let mut crossings = Vec::new();
 
     for character_id in player_ids {
         let (start_pos, drained_inputs) = {
@@ -99,14 +215,23 @@ pub fn simulate_and_broadcast_tick(
 
         let new_pos = WorldPos::new(pos_x as f32, pos_y as f32);
         if new_pos != start_pos {
-            grid.update_player_position(character_id, new_pos, chunk_size);
+            if let Some(delta) = grid.update_player_position(character_id, new_pos, chunk_size) {
+                if let Some(session) = grid.sessions.get(&character_id) {
+                    crossings.push((
+                        character_id,
+                        session.shard_id,
+                        session.current_chunk,
+                        delta,
+                    ));
+                }
+            }
         }
     }
 
     // 2. Broadcast 10Hz state snapshots (every `broadcast_interval_ticks`, default 6)
     let interval = broadcast_interval_ticks.max(1);
     if !tick_counter.is_multiple_of(interval) {
-        return;
+        return crossings;
     }
 
     let server_tick = tick_counter as u32;
@@ -148,11 +273,13 @@ pub fn simulate_and_broadcast_tick(
             }
         }
     }
+
+    crossings
 }
 
-/// Runs one 60Hz simulation tick and, when `publish_snapshots` is true (10Hz),
-/// sends local acks/neighbor broadcasts AND publishes `SpatialPubSubEvent::NeighborMovement`
-/// for remote pods in the same region/shard.
+/// Runs one 60Hz simulation tick, emits `VoiceRoomsDelta` on chunk crossings,
+/// and when `publish_snapshots` is true (10Hz), sends local acks/neighbor broadcasts
+/// AND publishes `SpatialPubSubEvent::NeighborMovement` for remote pods in the same region/shard.
 pub async fn simulate_and_broadcast_tick_with_pubsub(
     grid: &SpatialGrid,
     collision: &CollisionEngine,
@@ -160,9 +287,29 @@ pub async fn simulate_and_broadcast_tick_with_pubsub(
     server_tick: u64,
     publish_snapshots: bool,
     pubsub: Option<&PubSubContext>,
+    livekit: &LiveKitRoomOrchestrator,
 ) {
     let broadcast_interval = if publish_snapshots { 1 } else { u64::MAX };
-    simulate_and_broadcast_tick(grid, collision, server_tick, chunk_size, broadcast_interval);
+    let crossings =
+        simulate_and_broadcast_tick(grid, collision, server_tick, chunk_size, broadcast_interval);
+
+    for (character_id, shard_id, new_chunk, delta) in crossings {
+        if let Some(voice_delta) = build_voice_rooms_delta(
+            grid,
+            livekit,
+            character_id,
+            shard_id,
+            new_chunk,
+            &delta,
+            DEFAULT_MEGA_CROWD_THRESHOLD,
+        ) {
+            if let Ok(json_str) = serde_json::to_string(&voice_delta) {
+                if let Some(session) = grid.sessions.get(&character_id) {
+                    session.send(OutgoingMessage::Text(json_str));
+                }
+            }
+        }
+    }
 
     if !publish_snapshots {
         return;
@@ -198,7 +345,7 @@ pub async fn run_tick_loop(
     config: Arc<AppConfig>,
     grid: Arc<SpatialGrid>,
     cache: RedisStateCache,
-    _livekit: Arc<LiveKitRoomOrchestrator>,
+    livekit: Arc<LiveKitRoomOrchestrator>,
     pubsub: Option<PubSubContext>,
 ) {
     let tick_interval = Duration::from_micros(16_667); // 60Hz simulation
@@ -236,6 +383,7 @@ pub async fn run_tick_loop(
             tick_counter,
             publish_snapshots,
             pubsub.as_ref(),
+            &livekit,
         )
         .await;
 
@@ -385,28 +533,153 @@ pub async fn run_tick_loop(
 
         // 3. Audio Culling: Top 50 nearest neighbor tracks (every 30 ticks / 500ms)
         if tick_counter.is_multiple_of(30) {
-            for item in grid.sessions.iter() {
-                let session = item.value();
-                let candidates = grid.get_nearby_candidates(session.current_chunk);
-                let culled_tracks = audio_culler.cull_audio_tracks(
-                    &session.position,
-                    &session.subscribed_audio_tracks,
-                    candidates,
-                );
-
-                let track_names: Vec<String> = culled_tracks
-                    .iter()
-                    .map(|id| format!("trk_{}", id))
-                    .collect();
-
-                let voice_msg = SocialMessage::VoiceSetTracks {
-                    subscribe_to: track_names,
-                };
-
-                if let Ok(json_str) = serde_json::to_string(&voice_msg) {
-                    session.send(OutgoingMessage::Text(json_str));
-                }
-            }
+            run_audio_culling_tick(&grid, &audio_culler);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::session::PlayerSession;
+    use tokio::sync::mpsc;
+
+    fn test_livekit() -> LiveKitRoomOrchestrator {
+        LiveKitRoomOrchestrator::new(
+            "ws://localhost:7880".to_string(),
+            "devkey".to_string(),
+            "secret_key_for_unit_tests_32_bytes!".to_string(),
+        )
+    }
+
+    #[tokio::test]
+    async fn test_chunk_crossing_emits_voice_rooms_delta() {
+        let grid = SpatialGrid::new();
+        let collision = CollisionEngine::new(WorldNoise::new(42));
+        let livekit = test_livekit();
+        let chunk_size = 1024.0;
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        // Start just inside chunk (0, 0) near the right boundary x = 1024.0
+        let pos = WorldPos::new(1022.0, 500.0);
+        let mut session = PlayerSession::new(
+            42,
+            1,
+            1,
+            "Alice".to_string(),
+            pos,
+            pos.to_chunk(chunk_size),
+            tx,
+        );
+        // Move right (+x) across x = 1024.0 into chunk (1, 0)
+        session.enqueue_input(QueuedInput {
+            seq: 1,
+            dx: 1,
+            dy: 0,
+            sprint: true,
+            dt_ms: 50,
+        });
+        grid.insert_player(session);
+
+        simulate_and_broadcast_tick_with_pubsub(
+            &grid,
+            &collision,
+            chunk_size,
+            1,
+            false,
+            None,
+            &livekit,
+        )
+        .await;
+
+        let msg = rx.try_recv().expect("expected VoiceRoomsDelta message");
+        let OutgoingMessage::Text(json) = msg else {
+            panic!("expected text message");
+        };
+        let parsed: SocialMessage = serde_json::from_str(&json).expect("valid SocialMessage");
+        match parsed {
+            SocialMessage::VoiceRoomsDelta {
+                publish_room,
+                join,
+                leave,
+            } => {
+                assert_eq!(publish_room, "chunk_room_1_1_0");
+                assert_eq!(join.len(), 3);
+                assert_eq!(leave.len(), 3);
+                assert!(join.iter().any(|r| r.room_name == "chunk_room_1_2_0"));
+                assert!(leave.iter().any(|r| r == "chunk_room_1_-1_0"));
+            }
+            other => panic!("expected VoiceRoomsDelta, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_audio_culling_emits_player_identity_and_persists_tracks() {
+        let grid = SpatialGrid::new();
+        let audio_culler = AudioCuller::new(1, 2);
+        let chunk_size = 1024.0;
+
+        let (tx1, mut rx1) = mpsc::unbounded_channel();
+        let listener_pos = WorldPos::new(100.0, 100.0);
+        let listener = PlayerSession::new(
+            1,
+            1,
+            1,
+            "Listener".to_string(),
+            listener_pos,
+            listener_pos.to_chunk(chunk_size),
+            tx1,
+        );
+        grid.insert_player(listener);
+
+        let (tx2, _rx2) = mpsc::unbounded_channel();
+        let near_pos = WorldPos::new(120.0, 100.0);
+        let near_speaker = PlayerSession::new(
+            20,
+            1,
+            1,
+            "Near".to_string(),
+            near_pos,
+            near_pos.to_chunk(chunk_size),
+            tx2,
+        );
+        grid.insert_player(near_speaker);
+
+        let (tx3, _rx3) = mpsc::unbounded_channel();
+        let far_pos = WorldPos::new(400.0, 100.0);
+        let far_speaker = PlayerSession::new(
+            30,
+            1,
+            1,
+            "Far".to_string(),
+            far_pos,
+            far_pos.to_chunk(chunk_size),
+            tx3,
+        );
+        grid.insert_player(far_speaker);
+
+        run_audio_culling_tick(&grid, &audio_culler);
+
+        // Verify VoiceSetTracks uses `player_{id}` instead of `trk_{id}`
+        let msg = rx1.try_recv().expect("expected VoiceSetTracks");
+        let OutgoingMessage::Text(json) = msg else {
+            panic!("expected text message");
+        };
+        let parsed: SocialMessage = serde_json::from_str(&json).expect("valid SocialMessage");
+        match parsed {
+            SocialMessage::VoiceSetTracks { subscribe_to } => {
+                assert_eq!(subscribe_to, vec!["player_20".to_string()]);
+            }
+            other => panic!("expected VoiceSetTracks, got {:?}", other),
+        }
+
+        // Verify culled_tracks persisted on session.subscribed_audio_tracks
+        let persisted = grid
+            .sessions
+            .get(&1)
+            .expect("listener session")
+            .subscribed_audio_tracks
+            .clone();
+        assert_eq!(persisted, vec![20]);
     }
 }
