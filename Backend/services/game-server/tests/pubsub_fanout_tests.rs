@@ -67,6 +67,11 @@ async fn test_10hz_neighbor_movement_cross_pod_fanout_and_self_echo_filter() {
     };
 
     // Simulate tick with snapshot publish enabled
+    let livekit = synapse_livekit::LiveKitRoomOrchestrator::new(
+        "ws://localhost:7880".to_string(),
+        "devkey".to_string(),
+        "secret_key_for_unit_tests_32_bytes!".to_string(),
+    );
     simulate_and_broadcast_tick_with_pubsub(
         &grid_a,
         &collision,
@@ -74,6 +79,7 @@ async fn test_10hz_neighbor_movement_cross_pod_fanout_and_self_echo_filter() {
         6,
         true,
         Some(&ctx_a),
+        &livekit,
     )
     .await;
 

@@ -37,7 +37,13 @@ pub struct GameServerConfig {
     pub max_voice_tracks: usize,
     pub voice_hysteresis_max: usize,
     pub mega_crowd_threshold: usize,
+    #[serde(default = "default_layer_overflow_threshold")]
+    pub layer_overflow_threshold: usize,
     pub flush_interval_secs: u64,
+}
+
+fn default_layer_overflow_threshold() -> usize {
+    250
 }
 
 #[derive(Debug, Clone, Deserialize)]

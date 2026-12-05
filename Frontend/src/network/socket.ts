@@ -106,6 +106,12 @@ export class GameSocketClient {
       case 'VOICE_JOIN':
         voiceManager.handleServerVoiceJoin(social);
         break;
+      case 'VOICE_SYNC_ROOMS':
+        voiceManager.handleServerVoiceSyncRooms(social);
+        break;
+      case 'VOICE_ROOMS_DELTA':
+        voiceManager.handleServerVoiceRoomsDelta(social);
+        break;
       case 'VOICE_SET_TRACKS':
         voiceManager.handleServerVoiceSetTracks(social);
         break;

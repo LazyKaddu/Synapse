@@ -84,11 +84,36 @@ pub struct WorldPrefabDto {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VoiceRoomToken {
+    pub room_name: String,
+    pub token: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type")]
 pub enum SocialMessage {
     #[serde(rename = "VOICE_JOIN")]
     VoiceJoin { sfu_url: String, token: String },
+
+    #[serde(rename = "VOICE_SYNC_ROOMS")]
+    VoiceSyncRooms {
+        sfu_url: String,
+        publish_room: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layer_id: Option<u32>,
+        rooms: Vec<VoiceRoomToken>,
+    },
+
+    #[serde(rename = "VOICE_ROOMS_DELTA")]
+    VoiceRoomsDelta {
+        publish_room: String,
+        join: Vec<VoiceRoomToken>,
+        leave: Vec<String>,
+    },
+
+    #[serde(rename = "SWITCH_LAYER")]
+    SwitchLayer { layer_id: u32 },
 
     #[serde(rename = "VOICE_SET_TRACKS")]
     VoiceSetTracks { subscribe_to: Vec<String> },

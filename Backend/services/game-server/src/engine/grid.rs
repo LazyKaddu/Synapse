@@ -9,6 +9,7 @@ use synapse_spatial::{AreaOfInterest, ChunkCoord, GridDelta, WorldPos};
 pub struct RemotePlayerState {
     pub pos: WorldPos,
     pub chunk: ChunkCoord,
+    pub layer_id: u32,
     pub last_seen: Instant,
 }
 
@@ -43,6 +44,16 @@ impl SpatialGrid {
     }
 
     pub fn upsert_remote_player(&self, character_id: i64, pos: WorldPos, chunk: ChunkCoord) {
+        self.upsert_remote_player_in_layer(character_id, pos, chunk, 0);
+    }
+
+    pub fn upsert_remote_player_in_layer(
+        &self,
+        character_id: i64,
+        pos: WorldPos,
+        chunk: ChunkCoord,
+        layer_id: u32,
+    ) {
         if self.sessions.contains_key(&character_id) {
             return;
         }
@@ -51,6 +62,7 @@ impl SpatialGrid {
             RemotePlayerState {
                 pos,
                 chunk,
+                layer_id,
                 last_seen: Instant::now(),
             },
         );
@@ -162,6 +174,64 @@ impl SpatialGrid {
             .unwrap_or_default()
     }
 
+    /// Retrieves subscribers for a given chunk who are currently on `layer_id`.
+    pub fn get_chunk_subscribers_in_layer(&self, chunk: ChunkCoord, layer_id: u32) -> Vec<i64> {
+        self.chunk_subscribers
+            .get(&chunk)
+            .map(|s| {
+                s.iter()
+                    .copied()
+                    .filter(|id| self.sessions.get(id).is_some_and(|sess| sess.layer_id == layer_id))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Counts how many local and remote players are currently in `(chunk, layer_id)`.
+    pub fn count_players_in_chunk_layer(&self, chunk: ChunkCoord, layer_id: u32) -> usize {
+        let local_count = self
+            .chunk_players
+            .get(&chunk)
+            .map(|ids| {
+                ids.iter()
+                    .filter(|id| self.sessions.get(id).is_some_and(|s| s.layer_id == layer_id))
+                    .count()
+            })
+            .unwrap_or(0);
+        let remote_count = self
+            .remote_players
+            .iter()
+            .filter(|entry| {
+                !self.sessions.contains_key(entry.key())
+                    && entry.value().chunk == chunk
+                    && entry.value().layer_id == layer_id
+            })
+            .count();
+        local_count + remote_count
+    }
+
+    /// Scans `layer_id = 0, 1, 2, ...` and returns the lowest layer whose population
+    /// in `chunk` is strictly less than `threshold`.
+    pub fn assign_layer_for_chunk(&self, chunk: ChunkCoord, threshold: usize) -> u32 {
+        let limit = threshold.max(1);
+        let mut layer_id = 0u32;
+        while self.count_players_in_chunk_layer(chunk, layer_id) >= limit {
+            layer_id = layer_id.saturating_add(1);
+        }
+        layer_id
+    }
+
+    /// Switches a local player's active `layer_id` and clears stale audio subscriptions.
+    pub fn switch_player_layer(&self, character_id: i64, new_layer: u32) -> bool {
+        if let Some(mut session) = self.sessions.get_mut(&character_id) {
+            session.layer_id = new_layer;
+            session.subscribed_audio_tracks.clear();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Gets candidate players located in chunks surrounding a center chunk (local + remote pods)
     pub fn get_nearby_candidates(&self, center: ChunkCoord) -> Vec<(u32, WorldPos)> {
         let grid = AreaOfInterest::get_3x3_grid(center);
@@ -182,6 +252,42 @@ impl SpatialGrid {
             let id = *entry.key();
             if !self.sessions.contains_key(&id) && grid_set.contains(&entry.value().chunk) {
                 candidates.push((id as u32, entry.value().pos));
+            }
+        }
+
+        candidates
+    }
+
+    /// Gets candidate players in chunks surrounding `center` who are on `layer_id`.
+    pub fn get_nearby_candidates_in_layer(
+        &self,
+        center: ChunkCoord,
+        layer_id: u32,
+    ) -> Vec<(u32, WorldPos)> {
+        let grid = AreaOfInterest::get_3x3_grid(center);
+        let grid_set: HashSet<ChunkCoord> = grid.iter().copied().collect();
+        let mut candidates = Vec::new();
+
+        for c in grid {
+            if let Some(player_ids) = self.chunk_players.get(&c) {
+                for id in player_ids.iter() {
+                    if let Some(session) = self.sessions.get(id) {
+                        if session.layer_id == layer_id {
+                            candidates.push((*id as u32, session.position));
+                        }
+                    }
+                }
+            }
+        }
+
+        for entry in self.remote_players.iter() {
+            let id = *entry.key();
+            let remote = entry.value();
+            if !self.sessions.contains_key(&id)
+                && remote.layer_id == layer_id
+                && grid_set.contains(&remote.chunk)
+            {
+                candidates.push((id as u32, remote.pos));
             }
         }
 
