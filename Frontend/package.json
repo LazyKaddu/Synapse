@@ -12,6 +12,7 @@
     "test:integration": "node --experimental-strip-types scripts/integration-test-suite.ts"
   },
   "dependencies": {
+    "livekit-client": "^2.26.2",
     "pixi.js": "^8.23.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use synapse_common::{Result, SynapseError};
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VideoGrants {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub room: Option<String>,
