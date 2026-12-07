@@ -21,6 +21,8 @@ export type ConnectionCallback = (connected: boolean) => void;
 
 export class GameSocketClient {
   private ws: WebSocket | null = null;
+  private pendingWs: WebSocket | null = null;
+  private connectionGen = 0;
   private binaryListeners: Set<BinaryPacketCallback> = new Set();
   private socialListeners: Set<SocialPacketCallback> = new Set();
   private connectionListeners: Set<ConnectionCallback> = new Set();
@@ -28,26 +30,58 @@ export class GameSocketClient {
   connect(wsUrl: string, ticket: string): Promise<void> {
     return new Promise((resolve, reject) => {
       try {
+        const gen = ++this.connectionGen;
+        if (this.pendingWs) {
+          this.pendingWs.close();
+          this.pendingWs = null;
+        }
+        if (this.ws) {
+          this.ws.close();
+          this.ws = null;
+        }
+
         const fullUrl = `${wsUrl}?ticket=${encodeURIComponent(ticket)}`;
         const socket = new WebSocket(fullUrl);
         socket.binaryType = 'arraybuffer';
+        this.pendingWs = socket;
 
         socket.onopen = () => {
+          if (this.pendingWs === socket) {
+            this.pendingWs = null;
+          }
+          if (gen !== this.connectionGen) {
+            socket.close();
+            resolve();
+            return;
+          }
           this.ws = socket;
           this.notifyConnection(true);
           resolve();
         };
 
         socket.onerror = (err) => {
-          reject(err);
+          if (this.pendingWs === socket) {
+            this.pendingWs = null;
+          }
+          if (gen === this.connectionGen) {
+            reject(err);
+          } else {
+            resolve();
+          }
         };
 
         socket.onclose = () => {
-          this.ws = null;
-          this.notifyConnection(false);
+          if (this.pendingWs === socket) {
+            this.pendingWs = null;
+          }
+          if (this.ws === socket) {
+            this.ws = null;
+            this.notifyConnection(false);
+          }
         };
 
         socket.onmessage = (event) => {
+          if (this.ws !== socket) return;
           if (event.data instanceof ArrayBuffer) {
             const decoded = decodeServerBinaryPacket(event.data);
             if (decoded) {
@@ -312,13 +346,15 @@ export class GameSocketClient {
   }
 
   disconnect(): void {
+    this.connectionGen++;
+    if (this.pendingWs) {
+      this.pendingWs.close();
+      this.pendingWs = null;
+    }
     if (this.ws) {
       this.ws.close();
       this.ws = null;
     }
-    this.binaryListeners.clear();
-    this.socialListeners.clear();
-    this.connectionListeners.clear();
   }
 
   get isConnected(): boolean {
