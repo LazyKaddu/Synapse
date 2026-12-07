@@ -5,6 +5,9 @@ import { voiceManager } from '../network/voice.ts';
 import { useGameStore } from '../store/gameStore.ts';
 import { usePrefabStore } from '../store/prefabStore.ts';
 import { useSocialStore } from '../store/socialStore.ts';
+import { useCharacterAppearanceStore } from '../store/characterAppearanceStore.ts';
+import { DEFAULT_APPEARANCE } from '../engine/character/characterTypes.ts';
+import { decodeDesignCode } from '../engine/character/characterDesignCode.ts';
 import type { SocialMessage } from '../types/protocol.ts';
 
 class MockWebSocket {
@@ -69,6 +72,10 @@ describe('GameSocketClient & VoiceManager', () => {
       proximityMessages: [],
       friendLocations: {},
       unreadProximity: 0,
+    });
+    useCharacterAppearanceStore.setState({
+      appearance: DEFAULT_APPEARANCE,
+      remoteAppearances: new Map(),
     });
 
     client = new GameSocketClient();
@@ -496,5 +503,37 @@ describe('GameSocketClient & VoiceManager', () => {
 
     const sent = MockWebSocket.lastInstance!.sent.map((s) => JSON.parse(String(s)));
     assert.deepEqual(sent[0], { type: 'SWITCH_LAYER', layer_id: 1 });
+  });
+
+  it('dispatches CharacterDesignSync to useCharacterAppearanceStore.remoteAppearances', () => {
+    const designCode = '12130123456';
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'CharacterDesignSync',
+      character_id: 42,
+      design_code: designCode,
+    });
+
+    const synced = useCharacterAppearanceStore.getState().remoteAppearances.get(42);
+    assert.deepEqual(synced, decodeDesignCode(designCode));
+  });
+
+  it('dispatches WORLD_INIT with design_code to useCharacterAppearanceStore', () => {
+    const designCode = '12130123456';
+    MockWebSocket.lastInstance!.simulateJson({
+      type: 'WORLD_INIT',
+      world_seed: 133742,
+      chunk_size: 16,
+      character_id: 10,
+      pos_x: 320,
+      pos_y: -64,
+      design_code: designCode,
+    });
+
+    const state = useCharacterAppearanceStore.getState() as {
+      designCode?: string;
+      appearance: unknown;
+    };
+    assert.equal(state.designCode, designCode);
+    assert.deepEqual(state.appearance, decodeDesignCode(designCode));
   });
 });

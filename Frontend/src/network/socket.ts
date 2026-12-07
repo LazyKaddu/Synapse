@@ -13,6 +13,7 @@ import { useGameStore } from '../store/gameStore.ts';
 import { usePrefabStore } from '../store/prefabStore.ts';
 import { voiceManager } from './voice.ts';
 import { type CharacterAppearance } from '../engine/character/characterTypes.ts';
+import { encodeDesignCode } from '../engine/character/characterDesignCode.ts';
 
 export type BinaryPacketCallback = (packet: ServerBinaryPacket) => void;
 export type SocialPacketCallback = (message: SocialMessage) => void;
@@ -81,10 +82,17 @@ export class GameSocketClient {
           .getState()
           .setRemoteAppearance(social.character_id, social.appearance);
         break;
+      case 'CharacterDesignSync':
+        useCharacterAppearanceStore
+          .getState()
+          .setRemoteDesignCode(social.character_id, social.design_code);
+        break;
       case 'WORLD_INIT':
         useGameStore.getState().setWorldSeed(social.world_seed);
         useGameStore.getState().setPlayerCoordinates(social.pos_x, social.pos_y);
-        if (
+        if (typeof social.design_code === 'string' && social.design_code.length > 0) {
+          useCharacterAppearanceStore.getState().setDesignCode(social.design_code);
+        } else if (
           social.appearance &&
           typeof social.appearance === 'object' &&
           'colors' in social.appearance
@@ -160,6 +168,7 @@ export class GameSocketClient {
     this.sendSocialJson({
       type: 'CharacterAppearanceUpdate',
       appearance,
+      design_code: encodeDesignCode(appearance),
     });
   }
 

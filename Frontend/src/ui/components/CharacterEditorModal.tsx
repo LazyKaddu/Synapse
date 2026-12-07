@@ -19,6 +19,7 @@ import {
   type EditorViewKind,
 } from '../../engine/character/CharacterSpriteBuilder.ts';
 import { useCharacterAppearanceStore } from '../../store/characterAppearanceStore.ts';
+import { SWATCH_PALETTES } from '../../engine/character/characterDesignCode.ts';
 import { useAuthStore } from '../../store/authStore.ts';
 import { apiClient } from '../../api/client.ts';
 import { gameSocket } from '../../network/socket.ts';
@@ -50,16 +51,6 @@ const REGION_LABELS: Array<{ key: ColorRegion; label: string }> = [
   { key: 'shoes', label: 'Shoes' },
   { key: 'accessory', label: 'Accessory' },
 ];
-
-const SWATCH_PALETTES: Record<ColorRegion, string[]> = {
-  skin: ['#ffdfc4', '#f0c098', '#d49a6a', '#a66e46', '#6b442b', '#86efac'],
-  hair: ['#1e1b18', '#502808', '#784018', '#d97706', '#eab308', '#e11d48', '#38bdf8', '#f8fafc'],
-  eyes: ['#2860c8', '#16a34a', '#78350f', '#475569', '#9333ea', '#dc2626'],
-  top: ['#3090d8', '#ef4444', '#22c55e', '#f59e0b', '#8b5cf6', '#ec4899', '#1e293b', '#f8fafc'],
-  bottom: ['#405470', '#1e293b', '#78350f', '#374151', '#1d4ed8', '#065f46', '#f1f5f9'],
-  shoes: ['#c02828', '#111827', '#f8fafc', '#2563eb', '#d97706', '#16a34a', '#9333ea'],
-  accessory: ['#d8a820', '#ef4444', '#38bdf8', '#10b981', '#1e293b', '#f8fafc', '#a855f7'],
-};
 
 export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({
   onClose,
