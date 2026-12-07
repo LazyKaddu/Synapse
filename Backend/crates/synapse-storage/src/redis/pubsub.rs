@@ -80,6 +80,14 @@ pub enum SpatialPubSubEvent {
         character_id: i64,
         action_id: u32,
     },
+    CharacterDesignSync {
+        origin_pod_id: String,
+        chunk_x: i32,
+        chunk_y: i32,
+        layer_id: u32,
+        character_id: i64,
+        design_code: String,
+    },
 }
 
 impl SpatialPubSubEvent {
@@ -92,6 +100,7 @@ impl SpatialPubSubEvent {
             SpatialPubSubEvent::WorldPrefabPlaced { origin_pod_id, .. } => origin_pod_id,
             SpatialPubSubEvent::WorldPrefabRemoved { origin_pod_id, .. } => origin_pod_id,
             SpatialPubSubEvent::CharacterActionBroadcast { origin_pod_id, .. } => origin_pod_id,
+            SpatialPubSubEvent::CharacterDesignSync { origin_pod_id, .. } => origin_pod_id,
         }
     }
 }
