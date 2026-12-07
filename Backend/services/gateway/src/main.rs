@@ -340,6 +340,7 @@ mod tests {
                 pos_x: 12.5,
                 pos_y: -8.0,
                 appearance: serde_json::json!({ "body": "default" }),
+                design_code: "00001200000".to_string(),
                 last_saved_at: None,
             };
             guard.push(character.clone());
@@ -364,6 +365,7 @@ mod tests {
             account_id: i64,
             shard_id: i32,
             appearance: &serde_json::Value,
+            design_code: Option<&str>,
         ) -> SynapseResult<Option<Character>> {
             let mut guard = self.characters.lock().unwrap();
             if let Some(ch) = guard
@@ -371,6 +373,9 @@ mod tests {
                 .find(|c| c.id == character_id && c.account_id == account_id && c.shard_id == shard_id)
             {
                 ch.appearance = appearance.clone();
+                if let Some(code) = design_code {
+                    ch.design_code = code.to_string();
+                }
                 return Ok(Some(ch.clone()));
             }
             Ok(None)

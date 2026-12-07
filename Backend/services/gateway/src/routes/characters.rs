@@ -55,6 +55,7 @@ pub async fn list_characters_handler(
             pos_x: c.pos_x,
             pos_y: c.pos_y,
             appearance: Some(c.appearance),
+            design_code: c.design_code,
         })
         .collect();
 
@@ -93,6 +94,7 @@ pub async fn create_character_handler(
                 pos_x: character.pos_x,
                 pos_y: character.pos_y,
                 appearance: Some(character.appearance),
+                design_code: character.design_code,
             },
         }),
     ))
@@ -116,7 +118,13 @@ pub async fn update_character_appearance_handler(
 
     let updated = state
         .character_repo
-        .update_appearance(character_id, claims.account_id, claims.shard_id, &payload.appearance)
+        .update_appearance(
+            character_id,
+            claims.account_id,
+            claims.shard_id,
+            &payload.appearance,
+            payload.design_code.as_deref(),
+        )
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| (StatusCode::NOT_FOUND, "Character not found".to_string()))?;
@@ -129,5 +137,6 @@ pub async fn update_character_appearance_handler(
         pos_x: updated.pos_x,
         pos_y: updated.pos_y,
         appearance: Some(updated.appearance),
+        design_code: updated.design_code,
     }))
 }

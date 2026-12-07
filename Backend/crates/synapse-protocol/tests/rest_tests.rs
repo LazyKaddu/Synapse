@@ -54,6 +54,7 @@ fn test_character_dtos() {
         pos_x: 23500.5,
         pos_y: 25100.2,
         appearance: None,
+        design_code: "00001200000".to_string(),
     };
     let json = serde_json::to_string(&dto).unwrap();
     let decoded: CharacterDto = serde_json::from_str(&json).unwrap();
