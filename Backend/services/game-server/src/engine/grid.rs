@@ -117,6 +117,24 @@ impl SpatialGrid {
         }
     }
 
+    /// Removes a player session only if it matches `connection_id`, preventing a stale
+    /// socket's disconnect cleanup from evicting a newer active connection for the same character.
+    pub fn remove_player_if_connection(
+        &self,
+        character_id: i64,
+        connection_id: u64,
+    ) -> Option<PlayerSession> {
+        let matches = self
+            .sessions
+            .get(&character_id)
+            .is_some_and(|s| s.connection_id == connection_id);
+        if matches {
+            self.remove_player(character_id)
+        } else {
+            None
+        }
+    }
+
     pub fn update_player_position(
         &self,
         character_id: i64,

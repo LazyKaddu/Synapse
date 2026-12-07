@@ -1,7 +1,10 @@
 use bytes::Bytes;
 use std::collections::{HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use synapse_spatial::{ChunkCoord, WorldPos};
 use tokio::sync::mpsc;
+
+static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
 pub const MAX_INPUT_QUEUE_LEN: usize = 120;
 pub const MAX_INPUT_DT_MS: u16 = 100;
@@ -22,6 +25,7 @@ pub enum OutgoingMessage {
 }
 
 pub struct PlayerSession {
+    pub connection_id: u64,
     pub character_id: i64,
     pub account_id: i64,
     pub shard_id: i32,
@@ -50,6 +54,7 @@ impl PlayerSession {
         tx: mpsc::UnboundedSender<OutgoingMessage>,
     ) -> Self {
         Self {
+            connection_id: NEXT_CONNECTION_ID.fetch_add(1, Ordering::Relaxed),
             character_id,
             account_id,
             shard_id,

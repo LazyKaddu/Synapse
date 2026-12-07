@@ -455,6 +455,7 @@ async fn handle_socket(
     );
     session.layer_id = assigned_layer;
     session.design_code = character.design_code.clone();
+    let connection_id = session.connection_id;
     state.grid.insert_player(session);
 
     // Exchange CharacterDesignSync in both directions with existing 3x3 AOI neighbors on same layer_id
@@ -948,7 +949,10 @@ async fn handle_socket(
     let user_id = character_id.to_string();
     state.social.on_player_disconnected(&user_id).await;
 
-    if let Some(removed_session) = state.grid.remove_player(character_id) {
+    if let Some(removed_session) = state
+        .grid
+        .remove_player_if_connection(character_id, connection_id)
+    {
         let pos = removed_session.position;
         let chunk = removed_session.current_chunk;
         let _ = state
