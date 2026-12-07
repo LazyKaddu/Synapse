@@ -142,6 +142,65 @@ pub fn run_audio_culling_tick(grid: &SpatialGrid, audio_culler: &AudioCuller) {
 use synapse_storage::{spatial_topic, RedisStateCache, SpatialPubSubEvent, WarmPlayerState};
 use tokio::time::interval;
 
+/// Exchanges `SocialMessage::CharacterDesignSync` in both directions between
+/// `character_id` and all players on `layer_id` currently located in `chunks`.
+pub(crate) fn exchange_design_sync_for_chunks(
+    grid: &SpatialGrid,
+    character_id: i64,
+    layer_id: u32,
+    chunks: &[ChunkCoord],
+) {
+    let Some(my_design_code) = grid.sessions.get(&character_id).map(|s| s.design_code.clone())
+    else {
+        return;
+    };
+
+    let mut neighbor_ids = Vec::new();
+    for chunk in chunks {
+        if let Some(ids) = grid.chunk_players.get(chunk) {
+            for &id in ids.iter() {
+                if id != character_id {
+                    neighbor_ids.push(id);
+                }
+            }
+        }
+    }
+
+    let my_sync_json = serde_json::to_string(&SocialMessage::CharacterDesignSync {
+        character_id,
+        design_code: my_design_code,
+    })
+    .ok();
+
+    for other_id in neighbor_ids {
+        let Some((other_layer, other_design_code)) = grid
+            .sessions
+            .get(&other_id)
+            .map(|s| (s.layer_id, s.design_code.clone()))
+        else {
+            continue;
+        };
+        if other_layer != layer_id {
+            continue;
+        }
+
+        if let Some(ref json) = my_sync_json {
+            if let Some(other_session) = grid.sessions.get(&other_id) {
+                other_session.send(OutgoingMessage::Text(json.clone()));
+            }
+        }
+
+        if let Ok(other_json) = serde_json::to_string(&SocialMessage::CharacterDesignSync {
+            character_id: other_id,
+            design_code: other_design_code,
+        }) {
+            if let Some(my_session) = grid.sessions.get(&character_id) {
+                my_session.send(OutgoingMessage::Text(other_json));
+            }
+        }
+    }
+}
+
 /// Simulates one 60Hz tick for all connected players and, on broadcast ticks,
 /// emits `PlayerStateAck` (0x13) to each player and `NeighborMovement` (0x10)
 /// to AOI subscribers. Returns any chunk crossings `(character_id, shard_id, layer_id, new_chunk, delta)`.
@@ -242,6 +301,11 @@ pub fn simulate_and_broadcast_tick(
                 }
             }
         }
+    }
+
+    // Exchange CharacterDesignSync for any AOI chunk crossings BEFORE NeighborMovement is broadcast
+    for (character_id, _shard_id, layer_id, _new_chunk, delta) in &crossings {
+        exchange_design_sync_for_chunks(grid, *character_id, *layer_id, &delta.to_subscribe);
     }
 
     // 2. Broadcast 10Hz state snapshots (every `broadcast_interval_ticks`, default 6)

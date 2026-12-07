@@ -454,7 +454,17 @@ async fn handle_socket(
         tx.clone(),
     );
     session.layer_id = assigned_layer;
+    session.design_code = character.design_code.clone();
     state.grid.insert_player(session);
+
+    // Exchange CharacterDesignSync in both directions with existing 3x3 AOI neighbors on same layer_id
+    let aoi_grid = AreaOfInterest::get_3x3_grid(initial_chunk);
+    crate::engine::loop_tick::exchange_design_sync_for_chunks(
+        &state.grid,
+        character_id,
+        assigned_layer,
+        &aoi_grid,
+    );
 
     // Register active player in SocialManager (sends initial friend & group list sync)
     let user_id = character_id.to_string();
@@ -486,6 +496,7 @@ async fn handle_socket(
         pos_x: initial_pos.x,
         pos_y: initial_pos.y,
         appearance: character.appearance.clone(),
+        design_code: character.design_code.clone(),
     };
     if let Ok(json) = serde_json::to_string(&world_init) {
         let _ = ws_sender.send(Message::Text(json)).await;
@@ -565,7 +576,7 @@ async fn handle_socket(
                             }
                             ClientBinaryPacket::Teleport { pos_x, pos_y } => {
                                 let chunk_size = state_clone.config.game_server.chunk_size as f32;
-                                if let Some(_delta) = apply_teleport(
+                                if let Some(delta) = apply_teleport(
                                     &state_clone.grid,
                                     &state_clone.collision,
                                     character_id,
@@ -573,13 +584,19 @@ async fn handle_socket(
                                     pos_y,
                                     chunk_size,
                                 ) {
-                                    // Chunk boundary crossed! Handle lazy audio room transition
+                                    // Chunk boundary crossed! Exchange CharacterDesignSync & handle lazy audio room transition
                                     if let Some((new_chunk, layer_id)) = state_clone
                                         .grid
                                         .sessions
                                         .get(&character_id)
                                         .map(|s| (s.current_chunk, s.layer_id))
                                     {
+                                        crate::engine::loop_tick::exchange_design_sync_for_chunks(
+                                            &state_clone.grid,
+                                            character_id,
+                                            layer_id,
+                                            &delta.to_subscribe,
+                                        );
                                         let pop = state_clone
                                             .grid
                                             .count_players_in_chunk_layer(new_chunk, layer_id)
@@ -804,19 +821,91 @@ async fn handle_socket(
                                     }
                                 }
                             }
-                            SocialMessage::CharacterAppearanceUpdate { appearance } => {
-                                let sync_msg = SocialMessage::CharacterAppearanceSync {
-                                    character_id,
-                                    appearance: appearance.clone(),
+                            SocialMessage::CharacterAppearanceUpdate {
+                                appearance,
+                                design_code,
+                            } => {
+                                if let Err(err) = state_clone
+                                    .character_repo
+                                    .update_appearance(
+                                        character_id,
+                                        character.account_id,
+                                        character.shard_id,
+                                        &appearance,
+                                        design_code.as_deref(),
+                                    )
+                                    .await
+                                {
+                                    tracing::warn!(%err, character_id, "Failed to persist character appearance update");
+                                }
+
+                                let session_info = if let Some(mut session) =
+                                    state_clone.grid.sessions.get_mut(&character_id)
+                                {
+                                    if let Some(ref code) = design_code {
+                                        session.design_code = code.clone();
+                                    }
+                                    Some((session.current_chunk, session.layer_id))
+                                } else {
+                                    None
                                 };
-                                if let Ok(sync_json) = serde_json::to_string(&sync_msg) {
-                                    if let Some(session) = state_clone.grid.sessions.get(&character_id) {
-                                        let chunk = session.current_chunk;
-                                        let subscribers = state_clone.grid.get_chunk_subscribers(chunk);
+
+                                if let Some((chunk, layer_id)) = session_info {
+                                    if let Some(code) = design_code {
+                                        let design_sync = SocialMessage::CharacterDesignSync {
+                                            character_id,
+                                            design_code: code.clone(),
+                                        };
+                                        if let Ok(design_json) = serde_json::to_string(&design_sync)
+                                        {
+                                            let subscribers = state_clone
+                                                .grid
+                                                .get_chunk_subscribers_in_layer(chunk, layer_id);
+                                            for sub_id in subscribers {
+                                                if sub_id != character_id {
+                                                    if let Some(sub_session) =
+                                                        state_clone.grid.sessions.get(&sub_id)
+                                                    {
+                                                        sub_session.send(OutgoingMessage::Text(
+                                                            design_json.clone(),
+                                                        ));
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if let Some(ctx) = &state_clone.pubsub {
+                                            let event = SpatialPubSubEvent::CharacterDesignSync {
+                                                origin_pod_id: ctx.pod_id.clone(),
+                                                chunk_x: chunk.x,
+                                                chunk_y: chunk.y,
+                                                layer_id,
+                                                character_id,
+                                                design_code: code.to_string(),
+                                            };
+                                            if let Ok(payload) = serde_json::to_string(&event) {
+                                                let topic =
+                                                    spatial_topic(&ctx.region, ctx.shard_id);
+                                                let _ = ctx.publisher.publish(&topic, &payload).await;
+                                            }
+                                        }
+                                    }
+
+                                    let sync_msg = SocialMessage::CharacterAppearanceSync {
+                                        character_id,
+                                        appearance: appearance.clone(),
+                                    };
+                                    if let Ok(sync_json) = serde_json::to_string(&sync_msg) {
+                                        let subscribers =
+                                            state_clone.grid.get_chunk_subscribers(chunk);
                                         for sub_id in subscribers {
                                             if sub_id != character_id {
-                                                if let Some(sub_session) = state_clone.grid.sessions.get(&sub_id) {
-                                                    sub_session.send(OutgoingMessage::Text(sync_json.clone()));
+                                                if let Some(sub_session) =
+                                                    state_clone.grid.sessions.get(&sub_id)
+                                                {
+                                                    sub_session.send(OutgoingMessage::Text(
+                                                        sync_json.clone(),
+                                                    ));
                                                 }
                                             }
                                         }
@@ -995,6 +1084,7 @@ mod tests {
             _account_id: i64,
             _shard_id: i32,
             _appearance: &serde_json::Value,
+            _design_code: Option<&str>,
         ) -> SynapseResult<Option<Character>> {
             Ok(None)
         }

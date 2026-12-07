@@ -35,6 +35,7 @@ pub struct PlayerSession {
     pub layer_id: u32,
     pub subscribed_chunks: HashSet<ChunkCoord>,
     pub subscribed_audio_tracks: Vec<u32>,
+    pub design_code: String,
     pub tx: mpsc::UnboundedSender<OutgoingMessage>,
 }
 
@@ -62,6 +63,7 @@ impl PlayerSession {
             layer_id: 0,
             subscribed_chunks: HashSet::new(),
             subscribed_audio_tracks: Vec::new(),
+            design_code: "00001200000".to_string(),
             tx,
         }
     }
