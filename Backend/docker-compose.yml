@@ -83,6 +83,7 @@ services:
     restart: unless-stopped
     environment:
       SYNAPSE_ENV: kubernetes
+      GAME_SERVER_WS_URL: ws://127.0.0.1:9000/socket
     ports:
       - "8080:8080"
     depends_on:
@@ -100,6 +101,7 @@ services:
     restart: unless-stopped
     environment:
       SYNAPSE_ENV: kubernetes
+      SYNAPSE_LIVEKIT_HOST: ws://127.0.0.1:7880
     ports:
       - "9000:9000"
     depends_on:

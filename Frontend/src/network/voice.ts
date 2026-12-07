@@ -57,8 +57,6 @@ export interface LiveKitModule {
   };
 }
 
-const LIVEKIT_MODULE = 'livekit-client';
-
 interface VoiceConfig {
   url: string;
   token: string;
@@ -109,7 +107,7 @@ class VoiceManager {
     if (this.livekit) {
       return this.livekit;
     }
-    const livekit = (await import(/* @vite-ignore */ LIVEKIT_MODULE)) as LiveKitModule;
+    const livekit = (await import('livekit-client')) as unknown as LiveKitModule;
     this.livekit = livekit;
     return livekit;
   }

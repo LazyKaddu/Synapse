@@ -15,4 +15,20 @@ fn test_livekit_token_generator_not_empty() {
         3,
         "JWT must consist of header, payload, and signature"
     );
+
+    // Verify LiveKit camelCase video grant keys
+    let decoded = jsonwebtoken::decode::<synapse_livekit::token::LiveKitClaims>(
+        &token,
+        &jsonwebtoken::DecodingKey::from_secret(b"test_secret_12345678"),
+        &jsonwebtoken::Validation::default(),
+    )
+    .expect("token should decode");
+    assert_eq!(decoded.claims.video.room_join, Some(true));
+    assert_eq!(decoded.claims.video.can_publish, Some(true));
+    assert_eq!(decoded.claims.video.can_subscribe, Some(true));
+
+    let json = serde_json::to_string(&decoded.claims.video).unwrap();
+    assert!(json.contains("\"roomJoin\":true"));
+    assert!(json.contains("\"canPublish\":true"));
+    assert!(json.contains("\"canSubscribe\":true"));
 }
