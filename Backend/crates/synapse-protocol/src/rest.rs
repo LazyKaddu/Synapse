@@ -37,11 +37,15 @@ pub struct CharacterDto {
     pub pos_y: f32,
     #[serde(default)]
     pub appearance: Option<serde_json::Value>,
+    #[serde(default)]
+    pub design_code: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateCharacterAppearanceRequest {
     pub appearance: serde_json::Value,
+    #[serde(default)]
+    pub design_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

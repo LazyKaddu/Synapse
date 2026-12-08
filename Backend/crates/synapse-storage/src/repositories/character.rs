@@ -25,6 +25,7 @@ pub trait CharacterRepository: Send + Sync {
         account_id: i64,
         shard_id: i32,
         appearance: &serde_json::Value,
+        design_code: Option<&str>,
     ) -> Result<Option<Character>>;
 }
 
@@ -46,7 +47,7 @@ impl CharacterRepository for PgCharacterRepository {
             .resolve_pool(QueryIntent::Read(ReadConsistency::Session), None)
             .await?;
         let character = sqlx::query_as::<_, Character>(
-            "SELECT id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at FROM characters WHERE id = $1 AND shard_id = $2"
+            "SELECT id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, design_code, last_saved_at FROM characters WHERE id = $1 AND shard_id = $2"
         )
         .bind(id)
         .bind(shard_id)
@@ -63,7 +64,7 @@ impl CharacterRepository for PgCharacterRepository {
             .resolve_pool(QueryIntent::Read(ReadConsistency::Session), Some(account_id))
             .await?;
         let characters = sqlx::query_as::<_, Character>(
-            "SELECT id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at FROM characters WHERE account_id = $1 AND shard_id = $2"
+            "SELECT id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, design_code, last_saved_at FROM characters WHERE account_id = $1 AND shard_id = $2"
         )
         .bind(account_id)
         .bind(shard_id)
@@ -88,7 +89,7 @@ impl CharacterRepository for PgCharacterRepository {
             r#"
             INSERT INTO characters (account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at)
             VALUES ($1, $2, $3, 0, 0, 0.0, 0.0, '{}'::jsonb, NOW())
-            RETURNING id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at
+            RETURNING id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, design_code, last_saved_at
             "#
         )
         .bind(account_id)
@@ -139,6 +140,7 @@ impl CharacterRepository for PgCharacterRepository {
         account_id: i64,
         shard_id: i32,
         appearance: &serde_json::Value,
+        design_code: Option<&str>,
     ) -> Result<Option<Character>> {
         let pool = self
             .router
@@ -147,12 +149,13 @@ impl CharacterRepository for PgCharacterRepository {
         let character = sqlx::query_as::<_, Character>(
             r#"
             UPDATE characters
-            SET appearance = $1, last_saved_at = NOW()
-            WHERE id = $2 AND account_id = $3 AND shard_id = $4
-            RETURNING id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, last_saved_at
+            SET appearance = $1, design_code = COALESCE($2, design_code), last_saved_at = NOW()
+            WHERE id = $3 AND account_id = $4 AND shard_id = $5
+            RETURNING id, account_id, shard_id, display_name, chunk_x, chunk_y, pos_x, pos_y, appearance, design_code, last_saved_at
             "#,
         )
         .bind(appearance)
+        .bind(design_code)
         .bind(character_id)
         .bind(account_id)
         .bind(shard_id)

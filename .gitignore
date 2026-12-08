@@ -13,6 +13,7 @@ Cargo.lock.temp
 
 # Local changelogs & records
 BRANCH_RECORDS.md
+localhost.har
 
 # IDEs & OS
 .vscode/

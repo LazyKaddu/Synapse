@@ -727,19 +727,23 @@ export class World {
         this.remotePlayerSprites.set(playerId, visual);
       }
 
-      if (typeof document !== 'undefined' && visual.appearanceHash !== hash && !visual.loading) {
-        visual.loading = true;
+      if (visual.appearanceHash !== hash) {
         visual.appearanceHash = hash;
-        const targetVisual = visual;
-        void CharacterSpriteBuilder.getTextureSet(appearance)
-          .then((textures) => {
-            if (this.isDestroyed || targetVisual.appearanceHash !== hash) return;
-            targetVisual.textures = textures;
-            targetVisual.loading = false;
-          })
-          .catch(() => {
-            targetVisual.loading = false;
-          });
+        if (typeof document !== 'undefined') {
+          visual.loading = true;
+          const targetVisual = visual;
+          void CharacterSpriteBuilder.getTextureSet(appearance)
+            .then((textures) => {
+              if (this.isDestroyed || targetVisual.appearanceHash !== hash) return;
+              targetVisual.textures = textures;
+              targetVisual.loading = false;
+            })
+            .catch(() => {
+              if (targetVisual.appearanceHash === hash) {
+                targetVisual.loading = false;
+              }
+            });
+        }
       }
 
       visual.sprite.position.set(sample.posX, sample.posY);

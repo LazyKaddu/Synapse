@@ -669,6 +669,7 @@ export interface WorldInitMessage {
   pos_x: number;
   pos_y: number;
   appearance: import('../engine/character/characterTypes.ts').CharacterAppearance | Record<string, unknown> | null;
+  design_code?: string;
 }
 
 export interface WorldPrefabPlaceMessage {
@@ -754,11 +755,17 @@ export type SocialMessage =
   | {
       type: 'CharacterAppearanceUpdate';
       appearance: import('../engine/character/characterTypes.ts').CharacterAppearance;
+      design_code?: string;
     }
   | {
       type: 'CharacterAppearanceSync';
       character_id: number;
       appearance: import('../engine/character/characterTypes.ts').CharacterAppearance;
+    }
+  | {
+      type: 'CharacterDesignSync';
+      character_id: number;
+      design_code: string;
     }
   | {
       type: 'CharacterActionBroadcast';

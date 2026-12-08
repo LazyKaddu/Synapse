@@ -55,6 +55,7 @@ fn character_to_dto(c: synapse_storage::Character) -> CharacterDto {
         pos_x: c.pos_x,
         pos_y: c.pos_y,
         appearance: Some(c.appearance),
+        design_code: c.design_code,
     }
 }
 

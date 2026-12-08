@@ -183,6 +183,30 @@ pub fn handle_spatial_pubsub_payload(local_pod_id: &str, grid: &SpatialGrid, pay
                 }
             }
         }
+        SpatialPubSubEvent::CharacterDesignSync {
+            chunk_x,
+            chunk_y,
+            layer_id,
+            character_id,
+            design_code,
+            ..
+        } => {
+            let chunk = ChunkCoord::new(chunk_x, chunk_y);
+            let msg = SocialMessage::CharacterDesignSync {
+                character_id,
+                design_code,
+            };
+            if let Ok(json) = serde_json::to_string(&msg) {
+                let subscribers = grid.get_chunk_subscribers_in_layer(chunk, layer_id);
+                for sub_id in subscribers {
+                    if sub_id != character_id {
+                        if let Some(sub_session) = grid.sessions.get(&sub_id) {
+                            sub_session.send(OutgoingMessage::Text(json.clone()));
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 import { useAuthStore } from '../store/authStore.ts';
 import type { WorldJoinResponse } from '../types/protocol.ts';
+import { encodeDesignCode } from '../engine/character/characterDesignCode.ts';
+import type { CharacterAppearance } from '../engine/character/characterTypes.ts';
 
 const API_BASE_URL =
   (import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL ||
@@ -109,9 +111,10 @@ class ApiClient {
     return response.data;
   }
 
-  async updateCharacterAppearance(characterId: string, appearance: unknown) {
+  async updateCharacterAppearance(characterId: string, appearance: CharacterAppearance) {
     const response = await this.put<any>(`/characters/${characterId}/appearance`, {
       appearance,
+      design_code: encodeDesignCode(appearance),
     });
     return response.data;
   }

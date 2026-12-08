@@ -227,11 +227,18 @@ pub enum SocialMessage {
     // Character customization & action sync
     CharacterAppearanceUpdate {
         appearance: serde_json::Value,
+        #[serde(default)]
+        design_code: Option<String>,
     },
 
     CharacterAppearanceSync {
         character_id: i64,
         appearance: serde_json::Value,
+    },
+
+    CharacterDesignSync {
+        character_id: i64,
+        design_code: String,
     },
 
     CharacterActionBroadcast {
@@ -248,6 +255,8 @@ pub enum SocialMessage {
         pos_x: f32,
         pos_y: f32,
         appearance: serde_json::Value,
+        #[serde(default)]
+        design_code: String,
     },
 
     #[serde(rename = "WORLD_PREFAB_PLACE")]

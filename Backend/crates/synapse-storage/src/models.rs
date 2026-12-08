@@ -26,6 +26,7 @@ pub struct Character {
     pub pos_x: f32,
     pub pos_y: f32,
     pub appearance: serde_json::Value,
+    pub design_code: String,
     pub last_saved_at: Option<DateTime<Utc>>,
 }
 

@@ -481,6 +481,7 @@ fn test_world_init_and_prefab_and_friend_location_roundtrips() {
         pos_x: 128.5,
         pos_y: -64.25,
         appearance: serde_json::json!({"hair": 2}),
+        design_code: "00001200000".to_string(),
     };
     let init_json = serde_json::to_string(&init).unwrap();
     assert!(init_json.contains(r#""type":"WORLD_INIT""#));

@@ -149,6 +149,7 @@ fn test_binary_and_json_protocols_end_to_end() {
         pos_x: 23500.5,
         pos_y: 25100.2,
         appearance: None,
+        design_code: "00001200000".to_string(),
     };
     let join_req = WorldJoinRequest {
         character_id: 1,
